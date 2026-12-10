@@ -130,7 +130,8 @@ const SEED={
   label:['20th Century Fox Home Entertainment','20th Century Studios','Arrow Video','Columbia','Criterion','Disney','Fox','GoodTimes','Lionsgate','Lionsgate Home Entertainment','MPI','Nothing','Paramount','Reprise','Shout','Sony','Touchstone','Universal','Warner','Warner Bros.','Warner Home Video'],
   year:Array.from({length:new Date().getFullYear()-1949},(_,i)=>String(new Date().getFullYear()-i)),
   price:['2.99','3.99','4.49','4.99','5.99','6.99','7.49','7.99','8.99','9.99','10.99','11.99','12.99','13.99','14.49','14.99','17.99','19.99','24.99'],
-  condition:CONDS,genre:GENRES,pack:PACK,rel:REL,desc:[]
+  condition:CONDS,genre:GENRES,pack:PACK,rel:REL,desc:[],
+  qty:['1','2','3','4','5','6','7','8','9','10']
 };
 let added={};
 function choices(f,current){
@@ -138,7 +139,7 @@ function choices(f,current){
   const mine=f==='pack'||f==='rel'||f==='desc'?[]:items.map(x=>x[f]);
   SEED[f].concat(added[f]||[],mine,current||[]).forEach(v=>{v=String(v||'').trim();if(v&&!seen.has(v)){seen.add(v);out.push(v);}});
   if(f==='year')out.sort((a,b)=>b.localeCompare(a));
-  else if(f==='price')out.sort((a,b)=>parseFloat(a)-parseFloat(b));
+  else if(f==='price'||f==='qty')out.sort((a,b)=>parseFloat(a)-parseFloat(b));
   else if(f==='label')out.sort((a,b)=>a.localeCompare(b));
   return out;
 }
@@ -147,8 +148,9 @@ function remember(f,v){
     setTimeout(()=>items.forEach(refreshCard));}
 }
 function askNew(f,name){
-  let v=(prompt('Add new '+name)||'').trim();
+  let v=(prompt('Add new '+(f==='qty'?'quantity':name))||'').trim();
   if(f==='price')v=v.replace(/[^0-9.]/g,'');
+  if(f==='qty')v=v.replace(/\D/g,'').replace(/^0+(?=\d)/,'');
   if(f==='pack'||f==='rel')v=v.replace(/\|/g,'').slice(0,40);
   if(v)remember(f,v);
   return v;
@@ -180,7 +182,7 @@ function save(it){clearTimeout(timers[it.id]);timers[it.id]=setTimeout(()=>{if(i
 
 /* ---------- items ---------- */
 function newItem(upc){
-  const it={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),created:Date.now(),upc:upc||'',title:'',format:'',year:'',label:'',condition:'',price:'',photos:[],status:upc?'queued':''};
+  const it={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),created:Date.now(),upc:upc||'',title:'',format:'',year:'',label:'',condition:'',price:'',qty:'1',photos:[],status:upc?'queued':''};
   items.push(it);save(it);return it;
 }
 function cleanUPC(raw){
@@ -383,7 +385,7 @@ function buildCard(it){
     <div class="row"><div class="f"><small>Format</small><select data-f="format"></select></div><div class="f"><small>Year</small><select data-f="year"></select></div></div>
     <div class="f"><small>Label</small><select data-f="label"></select></div>
     <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><select data-f="price"></select></div></div>
-    <div class="f"><small>Genre</small><select data-f="genre"></select></div>
+    <div class="row"><div class="f"><small>Genre</small><select data-f="genre"></select></div><div class="f"><small>Quantity</small><select data-f="qty"></select></div></div>
     <div class="f"><small>Packaging</small><div class="chips" data-tags="pack"></div></div>
     <div class="f"><small>Release</small><div class="chips" data-tags="rel"></div></div>
     <div class="f"><small>Description / notes (shows on the site)</small><select data-notes style="margin-bottom:6px"></select><textarea data-f="desc" rows="3"></textarea></div>
@@ -536,7 +538,7 @@ async function sendToSite(){
         shas.push(await upload(await jpeg(photos[i],1600,.8)));
         thumbs.push(await upload(await jpeg(photos[i],800,.76)));
       }
-      out.push({id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,price:it.price,
+      out.push({id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,price:it.price,qty:it.qty||'1',
         genre:it.genre||'',desc:it.desc||'',tags:it.tags||[],photos:shas,thumbs});
     }
     sendMsg('Saving to the site…');
@@ -586,10 +588,10 @@ function exportRows(){
 }
 function csvCell(v){v=String(v==null?'':v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
 function makeCSV(){
-  const head=['upc','title','format','year','label','condition','price','photo_files','genre','desc','tags'];
+  const head=['upc','title','format','year','label','condition','price','photo_files','genre','desc','tags','qty'];
   const lines=[head.join(',')];
   exportRows().forEach(({it,price,files})=>{
-    lines.push([it.upc,it.title,it.format,it.year,it.label,it.condition,price,files.map(f=>f.name).join('|'),it.genre,it.desc,(it.tags||[]).join('|')].map(csvCell).join(','));
+    lines.push([it.upc,it.title,it.format,it.year,it.label,it.condition,price,files.map(f=>f.name).join('|'),it.genre,it.desc,(it.tags||[]).join('|'),it.qty||'1'].map(csvCell).join(','));
   });
   return new Blob(['\ufeff'+lines.join('\r\n')+'\r\n'],{type:'text/csv'});
 }
