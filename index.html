@@ -372,7 +372,6 @@ function buildCard(it){
     <div class="f"><small>Label</small><select data-f="label"></select></div>
     <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><select data-f="price"></select></div></div>
     <div class="row"><div class="f"><small>Genre</small><select data-f="genre"></select></div><div class="f"><small>Quantity</small><select data-f="qty"></select></div></div>
-    <div class="f"><small>Packaging</small><div class="chips" data-tags="pack"></div></div>
     <div class="f"><small>Release</small><div class="chips" data-tags="rel"></div></div>
     <div class="f"><small>Description / notes (shows on the site)</small><select data-notes style="margin-bottom:6px"></select><textarea data-f="desc" rows="3"></textarea></div>
     <label class="onsite"><input type="checkbox" data-sent> Already on the site (skipped when sending)</label>
@@ -467,12 +466,11 @@ function renderStrip(){
 
 /* ---------- send to site ---------- */
 function fillTags(it,el){
-  const names={pack:'packaging',rel:'release'};
-  ['pack','rel'].forEach(k=>{const box=el.querySelector('[data-tags='+k+']');box.innerHTML='';
+  ['rel'].forEach(k=>{const box=el.querySelector('[data-tags='+k+']');box.innerHTML='';
     const button=(text,on,tap)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=on?'on':'';b.onclick=tap;box.appendChild(b);};
     const set=t=>{it.tags=t;changed(it);fillTags(it,el);fillHead(it,el);};
-    button('+ Add new',false,()=>{const v=askNew(k,names[k]);if(!v)return;const t=it.tags||[];if(t.includes(v))fillTags(it,el);else set(t.concat(v));});
-    choices(k).forEach(name=>{const on=(it.tags||[]).includes(name);
+    button('+ Add new',false,()=>{const v=askNew(k,'release');if(!v)return;const t=it.tags||[];if(t.includes(v))fillTags(it,el);else set(t.concat(v));});
+    [...new Set(choices('pack').concat(choices('rel')))].forEach(name=>{const on=(it.tags||[]).includes(name);
       button(name,on,()=>{const t=it.tags||[];set(t.includes(name)?t.filter(x=>x!==name):t.concat(name));});});
   });
 }
