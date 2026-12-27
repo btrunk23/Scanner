@@ -98,7 +98,6 @@ button.b:disabled{opacity:.5}
 
   <h2 style="margin-top:22px">Lookups</h2>
   <button class="b" id="retryBtn">Retry empty / failed lookups</button>
-  <div class="f"><small>Discogs token (optional, helps with CDs). Free at discogs.com/settings/developers.</small><input id="dtoken" placeholder="Paste token"></div>
 
   <h2 style="margin-top:22px">Data</h2>
   <div class="msg">Everything is stored in this phone's browser. Export before clearing site data or switching phones.</div>
@@ -113,13 +112,13 @@ button.b:disabled{opacity:.5}
 </nav>
 
 <script>
-const FORMATS=['4K UHD','Blu-ray','DVD','VHS','CD','Other'];
+const FORMATS=['4K UHD','Blu-ray','DVD','VHS','Other'];
 const CONDS=['New','Like New','Very Good','Good'];
 const $=s=>document.querySelector(s);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let items=[],db=null,dbOK=true,token='',sendKey='',sending=false;
+let items=[],db=null,dbOK=true,sendKey='',sending=false;
 const SITE='https://site.bryantrunk.workers.dev';
-const GENRES=['Action','Adventure','Animation','Anime','Comedy','Crime','Documentary','Drama','Family','Fantasy','Horror','Musical','Romance','Sci-Fi','Thriller','War','Western','Classical','Country','Electronic','Hip-Hop','Industrial','Jazz','Metal','Pop','Punk','R&B','Rock','Soundtrack','Other'];
+const GENRES=['Action','Adventure','Animation','Anime','Comedy','Crime','Documentary','Drama','Family','Fantasy','Horror','Musical','Mystery','Romance','Sci-Fi','Thriller','War','Western','Other'];
 // These must match the filter names on the site.
 const PACK=['Steelbook','Slipcover','Digibook / Mediabook','Box set','Multi-disc set'];
 const REL=["Collector's Edition",'Limited Edition','Boutique','Special / Anniversary Edition','Out of print','Import / Region','Promo','Screener','3D'];
@@ -127,17 +126,18 @@ const REL=["Collector's Edition",'Limited Edition','Boutique','Special / Anniver
 /* ---------- drop-down choices ---------- */
 // Starting choices; anything added with "+ Add new" is saved on this phone.
 const SEED={
-  label:['20th Century Fox Home Entertainment','20th Century Studios','Arrow Video','Columbia','Criterion','Disney','Fox','GoodTimes','Lionsgate','Lionsgate Home Entertainment','MPI','Nothing','Paramount','Reprise','Shout','Sony','Touchstone','Universal','Warner','Warner Bros.','Warner Home Video'],
+  label:['20th Century','A24','Arrow Video','Columbia','Criterion','Disney','Kino Lorber','Lionsgate','MGM','Paramount','Second Sight','Severin','Shout! Factory','Sony','Universal','Vinegar Syndrome','Warner'],
   year:Array.from({length:new Date().getFullYear()-1949},(_,i)=>String(new Date().getFullYear()-i)),
   price:['2.99','3.99','4.49','4.99','5.99','6.99','7.49','7.99','8.99','9.99','10.99','11.99','12.99','13.99','14.49','14.99','17.99','19.99','24.99'],
   condition:CONDS,genre:GENRES,pack:PACK,rel:REL,desc:[],
   qty:['1','2','3','4','5','6','7','8','9','10']
 };
 let added={};
+const oneLabel=v=>/^warner[\s.-]*(bros\.?|brothers|home\s*video|home\s*entertainment)?[\s.]*$/i.test(String(v||'').trim())?'Warner':v;
 function choices(f,current){
   const seen=new Set(),out=[];
   const mine=f==='pack'||f==='rel'||f==='desc'?[]:items.map(x=>x[f]);
-  SEED[f].concat(added[f]||[],mine,current||[]).forEach(v=>{v=String(v||'').trim();if(v&&!seen.has(v)){seen.add(v);out.push(v);}});
+  SEED[f].concat(added[f]||[],mine,current||[]).forEach(v=>{v=String(v||'').trim();if(f==='label')v=oneLabel(v);if(v&&!seen.has(v)){seen.add(v);out.push(v);}});
   if(f==='year')out.sort((a,b)=>b.localeCompare(a));
   else if(f==='price'||f==='qty')out.sort((a,b)=>parseFloat(a)-parseFloat(b));
   else if(f==='label')out.sort((a,b)=>a.localeCompare(b));
@@ -268,7 +268,7 @@ async function pump(){
 }
 function guessFormat(s){s=(s||'').toLowerCase();
   if(/4k|uhd|ultra hd/.test(s))return'4K UHD';if(/blu-?ray/.test(s))return'Blu-ray';if(/\bdvd\b/.test(s))return'DVD';
-  if(/\bvhs\b/.test(s))return'VHS';if(/\bcd\b|compact disc|audio cd/.test(s))return'CD';return'';}
+  if(/\bvhs\b/.test(s))return'VHS';return'';}
 function yearFrom(s){const m=(s||'').match(/\b(19[2-9]\d|20[0-3]\d)\b/);return m?m[1]:'';}
 // Lookup titles: keep the name, put the normal extras in ( ), drop the seller wording.
 const EXTRAS=[[/steel\s*book/i,'Steelbook'],[/slip\s*cover/i,'Slipcover'],[/(digi|media)\s*book/i,'Digibook'],[/box(ed)?[\s-]*set/i,'Box Set'],
@@ -309,29 +309,14 @@ async function getJSON(url,dbg,name){
 }
 async function lookup(it){
   it.status='looking';refreshCard(it);
-  let found=null,limited=false,failed=false,musicHint=false;const dbg=[];
+  let found=null,limited=false,failed=false;const dbg=[];
   try{const j=await getJSON('https://upc-lookup.bryantrunk.workers.dev/?upc='+it.upc,dbg,'UPCitemdb');const p=j.items&&j.items[0];
     if(!p)dbg.push('UPCitemdb: no match');
-    if(p){const cat=(p.category||'')+' '+(p.title||'');musicHint=/music|\bcd\b|audio/i.test(p.category||'');
+    if(p){const cat=(p.category||'')+' '+(p.title||'');
       found={title:p.title||'',format:guessFormat(cat),year:yearFrom(p.title),label:p.brand||''};}
   }catch(e){if(e.message==='limit')limited=true;else failed=true;}
-  if(!found||musicHint||!found.format){
-    try{const j=await getJSON('https://musicbrainz.org/ws/2/release/?query=barcode:'+it.upc+'&fmt=json&limit=1',dbg,'MusicBrainz');const r=j.releases&&j.releases[0];
-      if(!r)dbg.push('MusicBrainz: no match');
-      if(r){const a=r['artist-credit']&&r['artist-credit'][0]&&r['artist-credit'][0].name;const l=r['label-info']&&r['label-info'][0]&&r['label-info'][0].label&&r['label-info'][0].label.name;
-        const mf=r.media&&r.media[0]&&r.media[0].format;
-        const mb={title:(a?a+' - ':'')+r.title,format:(!mf||/cd/i.test(mf))?'CD':'Other',year:(r.date||'').slice(0,4),label:l||''};
-        found=found?Object.assign({},mb,found.title?{title:found.title}:{},{format:found.format||mb.format,label:found.label||mb.label,year:found.year||mb.year}):mb;}
-    }catch(e){}
-  }
-  if((!found||!found.format)&&token){
-    try{const j=await getJSON('https://api.discogs.com/database/search?barcode='+it.upc+'&token='+encodeURIComponent(token),dbg,'Discogs');const r=j.results&&j.results[0];
-      if(!r)dbg.push('Discogs: no match');
-      if(r){const dg={title:r.title||'',format:guessFormat((r.format||[]).join(' ')),year:r.year||'',label:(r.label&&r.label[0])||''};
-        found=found?{title:found.title||dg.title,format:found.format||dg.format,year:found.year||dg.year,label:found.label||dg.label}:dg;}
-    }catch(e){}
-  }
   if(found){
+    if(found.label)found.label=oneLabel(found.label);
     if(found.title)found.title=cleanTitle(String(found.title));
     ['title','format','year','label'].forEach(f=>{if(!it[f]&&found[f])it[f]=String(found[f]);});
     it.status='found';
@@ -519,7 +504,7 @@ async function sendToSite(){
   if(sending)return;
   if(!sendKey){showTab('export');sendMsg('Enter your site passcode below first.',true);$('#skey').focus();return;}
   const todo=items.filter(x=>!x.sent);if(!todo.length)return;
-  const bad=todo.filter(x=>!String(x.title).trim()||!x.format||x.format==='Other');
+  const bad=todo.filter(x=>!String(x.title).trim()||!FORMATS.includes(x.format)||x.format==='Other');
   const good=todo.filter(x=>!bad.includes(x));
   if(!good.length){sendMsg('Nothing sent. Each item needs a title and a format (not Other).',true);return;}
   const batch=good.slice(0,100);
@@ -571,7 +556,6 @@ $('#manualBtn').onclick=()=>{const c=cleanUPC($('#manual').value);if(c.length<8)
 $('#manual').addEventListener('keydown',e=>{if(e.key==='Enter')$('#manualBtn').click();});
 $('#blankBtn').onclick=()=>{const it=newItem('');beep();renderList();renderStrip();showTab('list');const el=cards.get(it.id);el.closest('details').open=true;setOpen(el,true);};
 $('#retryBtn').onclick=()=>{let n=0;items.forEach(it=>{if(it.upc&&['none','limit','error','queued','looking'].includes(it.status)){it.tries=0;it.status='queued';refreshCard(it);enqueue(it.id);n++;}});$('#expMsg').textContent=n?'Retrying '+n+' item(s).':'Nothing to retry.';};
-$('#dtoken').addEventListener('change',e=>{token=e.target.value.trim();dbPut('meta',{k:'dtoken',v:token});});
 $('#clearBtn').onclick=async()=>{if(!items.length)return;if(!confirm('Delete ALL '+items.length+' items and photos? Export first if you need them.'))return;
   for(const it of items)await dbDel('items',it.id);items=[];picked.clear();cards.clear();renderList();renderStrip();};
 
@@ -634,7 +618,6 @@ try{const t=new File(['x'],'x.csv',{type:'text/csv'});if(navigator.canShare&&nav
     items=(await dbAll('items')).sort((a,b)=>a.created-b.created);
     const meta=await dbAll('meta');
     const o=meta.find(x=>x.k==='opts');if(o)added=o.v||{};
-    const m=meta.find(x=>x.k==='dtoken');if(m){token=m.v||'';$('#dtoken').value=token;}
     const k=meta.find(x=>x.k==='skey');if(k){sendKey=k.v||'';$('#skey').value=sendKey;}
     try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
   }
