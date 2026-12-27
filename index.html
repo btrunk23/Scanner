@@ -126,14 +126,15 @@ const REL=["Collector's Edition",'Limited Edition','Boutique','Special / Anniver
 /* ---------- drop-down choices ---------- */
 // Starting choices; anything added with "+ Add new" is saved on this phone.
 const SEED={
-  label:['20th Century','A24','Arrow Video','Columbia','Criterion','Disney','Kino Lorber','Lionsgate','MGM','Paramount','Second Sight','Severin','Shout! Factory','Sony','Universal','Vinegar Syndrome','Warner'],
+  label:['A24','Arrow Video','Columbia','Criterion','Disney','Fox','Kino Lorber','Lionsgate','MGM','Paramount','Second Sight','Severin','Shout! Factory','Sony','Universal','Vinegar Syndrome','Warner'],
   year:Array.from({length:new Date().getFullYear()-1949},(_,i)=>String(new Date().getFullYear()-i)),
   price:['2.99','3.99','4.49','4.99','5.99','6.99','7.49','7.99','8.99','9.99','10.99','11.99','12.99','13.99','14.49','14.99','17.99','19.99','24.99'],
   condition:CONDS,genre:GENRES,pack:PACK,rel:REL,desc:[],
   qty:['1','2','3','4','5','6','7','8','9','10']
 };
 let added={};
-const oneLabel=v=>/^warner[\s.-]*(bros\.?|brothers|home\s*video|home\s*entertainment)?[\s.]*$/i.test(String(v||'').trim())?'Warner':v;
+const LABEL_RULES=[['Warner',/^warner[\s.-]*(bros\.?|brothers)?(\s*home\s*(entertainment|video))?[\s.]*$/i],['Lionsgate',/^lions\s*gate(\s*films)?(\s*home\s*(entertainment|video))?[\s.]*$/i],['Fox',/^(20th\s*century([\s-]*fox)?(\s*studios)?|fox)(\s*home\s*(entertainment|video))?[\s.]*$/i],['Sony',/^sony(\s*pictures)?(\s*entertainment)?(\s*home\s*(entertainment|video))?[\s.]*$/i],['Columbia',/^columbia(\s*tri-?star)?(\s*pictures)?(\s*home\s*(entertainment|video))?[\s.]*$/i]];
+const oneLabel=v=>(LABEL_RULES.find(([,re])=>re.test(String(v||'').trim()))||[v])[0];
 function choices(f,current){
   const seen=new Set(),out=[];
   const mine=f==='pack'||f==='rel'||f==='desc'?[]:items.map(x=>x[f]);
