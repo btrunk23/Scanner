@@ -40,6 +40,8 @@ input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:
 .st{font-size:13px;margin:6px 0}.st.ok{color:var(--ok)}.st.warn{color:var(--warn)}
 .ph{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .ph div{position:relative}.ph .mv{display:flex;gap:4px;margin-top:4px}.ph .mv button{flex:1;min-height:36px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:16px}.ph .mv button:disabled{opacity:.3}.ph img{width:76px;height:76px;object-fit:cover;border-radius:8px;display:block}
+.ph .turn{display:block;width:100%;min-height:36px;margin-top:4px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:13px}
+.ph div.wide img{outline:3px solid var(--bad)}.ph div.wide .turn{background:var(--bad);border-color:var(--bad);color:#fff}
 .ph i{position:absolute;top:-6px;right:-6px;background:var(--bad);color:#fff;border-radius:50%;width:22px;height:22px;text-align:center;font-style:normal;line-height:22px;font-size:14px}
 .ph em{position:absolute;left:4px;top:54px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:1px 5px;border-radius:4px;font-style:normal}
 .mini{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
@@ -384,10 +386,15 @@ const STATUS={queued:'Waiting to look up…',looking:'Looking up…',found:'Fill
 const urlCache=new WeakMap();
 function urlOf(b){let u=urlCache.get(b);if(!u){u=URL.createObjectURL(b);urlCache.set(b,u);}return u;}
 async function shrink(file){
-  try{const bmp=await createImageBitmap(file,{imageOrientation:'from-image'});const s=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+  try{const bmp=await createImageBitmap(file,{imageOrientation:'from-image'});const s=Math.min(1,2400/Math.max(bmp.width,bmp.height));
     const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));return b||file;}catch(e){return file;}
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));return b||file;}catch(e){return file;}
 }
+// Sideways means wider than tall. Turn it a quarter turn to the right.
+async function isWide(b){try{const m=await createImageBitmap(b,{imageOrientation:'from-image'});return m.width>m.height;}catch(e){return false;}}
+async function turn(b){const m=await createImageBitmap(b,{imageOrientation:'from-image'});
+  const c=document.createElement('canvas');c.width=m.height;c.height=m.width;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(m,0,0);
+  return(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)))||b;}
 function extOf(b){const t=(b.type||'').toLowerCase();return t.includes('jpeg')?'jpg':t.includes('png')?'png':t.includes('webp')?'webp':t.includes('heic')?'heic':'jpg';}
 
 /* ---------- list UI ---------- */
@@ -467,8 +474,10 @@ function buildCard(it){
   el.querySelector('.shot').onclick=e=>{e.stopPropagation();el.querySelector('[data-file]').click();};
   el.querySelector('[data-file]').addEventListener('change',async e=>{
     const files=[...e.target.files];e.target.value='';
-    for(const f of files){it.photos.push(await shrink(f));}
+    let wide=0;
+    for(const f of files){const p=await shrink(f);if(await isWide(p))wide++;it.photos.push(p);}
     it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);
+    if(wide)alert((wide===1?'A photo is':wide+' photos are')+' sideways. Tap Turn under it until it stands up, or delete it and retake it.');
   });
   el.querySelector('[data-retry]').onclick=()=>{if(it.upc){it.tries=0;it.status='queued';refreshCard(it);enqueue(it.id);}};
   el.querySelector('[data-del]').onclick=async()=>{if(!confirm('Delete this item?'))return;
@@ -487,6 +496,10 @@ function fillPhotos(it,el){
   it.photos.forEach((b,i)=>{const d=document.createElement('div');d.innerHTML=`<img src="${urlOf(b)}"><i>×</i><em>${i===0?'front':i===1?'back':i+1}</em><span class="mv"><button type="button" aria-label="Move earlier">‹</button><button type="button" aria-label="Move later">›</button></span>`;
     d.querySelectorAll('.mv button').forEach((btn,n)=>{const j=i+(n?1:-1);btn.disabled=j<0||j>=it.photos.length;
       btn.onclick=()=>{[it.photos[i],it.photos[j]]=[it.photos[j],it.photos[i]];it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};});
+    const rot=document.createElement('button');rot.type='button';rot.className='turn';rot.textContent='↻ Turn';
+    rot.onclick=async()=>{rot.disabled=true;const k=it.photos.indexOf(b);if(k<0)return;it.photos[k]=await turn(b);it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};
+    d.appendChild(rot);
+    const im=d.querySelector('img'),flag=()=>d.classList.toggle('wide',im.naturalWidth>im.naturalHeight);im.onload=flag;if(im.complete)flag();
     d.querySelector('i').onclick=()=>{it.photos.splice(i,1);it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};box.appendChild(d);});
 }
 function fillCard(it,el,force){
@@ -579,6 +592,10 @@ async function sendToSite(){
   const good=todo.filter(x=>!bad.includes(x));
   if(!good.length){sendMsg('Nothing sent. Each item needs a title and a format (not Other).',true);return;}
   const batch=good.slice(0,100);
+  // Photos about to be uploaded must all stand upright.
+  const sideways=[];
+  for(const x of batch){if(onSite(x)&&!x.photosDirty)continue;for(const p of x.photos)if(await isWide(p)){sideways.push(x.title);break;}}
+  if(sideways.length){alert('Nothing sent. Turn or retake the sideways photo on:\n\n'+sideways.map(t=>'• '+t).join('\n'));return;}
   const noPhoto=batch.filter(x=>!x.photos.length).length,noPrice=batch.filter(x=>!String(x.price).trim()).length;
   const names=batch.slice(0,12).map(x=>'• '+x.title).join('\n')+(batch.length>12?'\n…and '+(batch.length-12)+' more':'');
   if(!confirm('Send '+batch.length+' item(s) to the site?\n\n'+names+(noPhoto?'\n\n'+noPhoto+' without photos':'')+(noPrice?'\n'+noPrice+' without a price':'')+(bad.length?'\n'+bad.length+' skipped (no title or format)':'')))return;
@@ -594,8 +611,10 @@ async function sendToSite(){
       const photos=needsPhotos(it)?[...it.photos]:[],shas=[],thumbs=[];
       for(let i=0;i<photos.length;i++){
         sendMsg('Uploading photo '+(++done)+' of '+total+'. Keep this screen open.');
-        shas.push(await upload(await jpeg(photos[i],1600,.8)));
-        thumbs.push(await upload(await jpeg(photos[i],800,.76)));
+        let full=await jpeg(photos[i],2000,.9);
+        if(full.size>2900000)full=await jpeg(photos[i],2000,.8); // the site takes up to about 3 MB a photo
+        shas.push(await upload(full));
+        thumbs.push(await upload(await jpeg(photos[i],1000,.85)));
       }
       const now=snap(it),diff=changedFields(it);
       if(it.photosDirty)diff.push('photos');
