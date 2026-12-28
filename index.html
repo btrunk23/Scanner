@@ -112,7 +112,7 @@ button.b:disabled{opacity:.5}
 </nav>
 
 <script>
-const FORMATS=['4K UHD','Blu-ray','DVD','VHS','Other'];
+const FORMATS=['4K UHD','Blu-ray','DVD','VHS'];
 const CONDS=['New','Like New','Very Good','Good'];
 const $=s=>document.querySelector(s);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -133,12 +133,66 @@ const SEED={
   qty:['1','2','3','4','5','6','7','8','9','10']
 };
 let added={};
+
+/* ---------- match the site's /edit page ---------- */
+// Weights, condition chips and description scripts come from the site's settings. These are the same starting values /edit uses.
+const DEF={'Blu-ray':4,'4K UHD':4,'DVD':4,'VHS':8};
+const CHIPS0=['Disc has light scratches','Disc has heavy scratches','Slipcover corner damage','Case has broken plastic','Case is cracked','Shelf wear on case','Plastic wrap torn','Sticker residue'];
+const NEW0='Brand new & sealed. May have rips in plastic or minor damage. [details] Ships in box with bubble wrap.';
+const USED0='Curated for collectors. Most items are sourced from private estates and collections. Disc condition: All discs are visually inspected. If a disc shows marks/scratches, it is play-tested to ensure 100% functionality. Case condition: Expect standard shelf wear on cases (see all photos for exact condition). Minor marks and wear throughout, some shelf wear. [details] Ships in box with bubble wrap.';
+let site={items:[],cfg:{}};
+const chipsList=()=>Array.isArray(site.cfg.chips)?site.cfg.chips:CHIPS0;
+const defW=f=>(site.cfg.defaults&&typeof site.cfg.defaults[f]==='number')?site.cfg.defaults[f]:(DEF[f]||4);
+function buildDesc(cond,notes){
+  const key=cond==='New'?'scriptNew':'scriptUsed';
+  const scr=typeof site.cfg[key]==='string'?site.cfg[key]:(cond==='New'?NEW0:USED0);
+  const det=notes.length?notes.join('. ')+'.':'';
+  return (scr.includes('[details]')?scr.replace('[details]',det):scr+' '+det).replace(/\s+/g,' ').trim();
+}
+// The description is written from the script unless you typed your own.
+const isAuto=it=>it.auto!==undefined?it.auto:!String(it.desc||'').trim();
+const descOf=it=>isAuto(it)?(it.condition?buildDesc(it.condition,(it.notes||[]).filter(n=>chipsList().includes(n))):''):(it.desc||'');
+const FIELDS=['upc','title','format','year','label','condition','price','qty','genre','desc','tags','weight','notes'];
+function snap(it){
+  const o={};
+  FIELDS.forEach(f=>{o[f]=f==='desc'?descOf(it):f==='tags'||f==='notes'?(it[f]||[]).join('|'):String(it[f]||(f==='qty'?'1':''));});
+  return o;
+}
+// What was changed here since the item last matched the site. Never matched means nothing is known to be changed.
+const changedFields=(it)=>{if(!it.base)return[];const now=snap(it);return FIELDS.filter(f=>now[f]!==it.base[f]);};
+// Bring items that are on the site up to date with /edit. Changes made here and not sent yet are kept. Nothing is deleted.
+function takeSite(it,row){
+  const m=(site.cfg.items||{})[it.id]||{};
+  const theirs={upc:row.upc,title:row.title,format:row.format,year:row.year,label:row.label,condition:row.condition,price:row.price,
+    qty:row.qty===''?'1':row.qty,genre:row.genre,desc:row.desc,tags:row.tags,weight:typeof m.w==='number'?String(m.w):'',notes:(m.n||[]).join('|')};
+  const mine=new Set(changedFields(it)),known=!!it.base;
+  if(!it.sent&&!known)return;
+  FIELDS.forEach(f=>{
+    if(!it.sent&&mine.has(f))return;
+    const v=theirs[f]||'';
+    if(f==='tags'||f==='notes')it[f]=v.split('|').filter(Boolean);else it[f]=v;
+  });
+  if(!mine.has('desc')||it.sent)it.auto=m.a===true||!String(row.desc||'').trim();
+  const base=snap(it);
+  mine.forEach(f=>{if(!it.sent)base[f]=theirs[f]||'';});
+  it.base=base;
+}
+async function syncSite(){
+  if(!sendKey)return;
+  const [list,conf]=await Promise.all([api('/api/list'),api('/api/config')]);
+  site={items:list.items||[],cfg:conf.config||{}};
+  const rows=new Map(site.items.map(r=>[r.id,r]));
+  items.forEach(it=>{const row=rows.get(it.id);if(row){takeSite(it,row);save(it);}});
+  items.forEach(refreshCard);renderStrip();updateSend();
+}
+const onSite=it=>site.items.some(r=>r.id===it.id);
 const LABEL_RULES=[['Warner',/^warner[\s.-]*(bros\.?|brothers)?(\s*home\s*(entertainment|video))?[\s.]*$/i],['Lionsgate',/^lions\s*gate(\s*films)?(\s*home\s*(entertainment|video))?[\s.]*$/i],['Fox',/^(20th\s*century([\s-]*fox)?(\s*studios)?|fox)(\s*home\s*(entertainment|video))?[\s.]*$/i],['Sony',/^sony(\s*pictures)?(\s*entertainment)?(\s*home\s*(entertainment|video))?[\s.]*$/i],['Columbia',/^columbia(\s*tri-?star)?(\s*pictures)?(\s*home\s*(entertainment|video))?[\s.]*$/i]];
 const oneLabel=v=>(LABEL_RULES.find(([,re])=>re.test(String(v||'').trim()))||[v])[0];
 function choices(f,current){
   const seen=new Set(),out=[];
   const mine=f==='pack'||f==='rel'||f==='desc'?[]:items.map(x=>x[f]);
-  SEED[f].concat(added[f]||[],mine,current||[]).forEach(v=>{v=String(v||'').trim();if(f==='label')v=oneLabel(v);if(v&&!seen.has(v)){seen.add(v);out.push(v);}});
+  const theirs=f==='pack'||f==='rel'?site.items.flatMap(r=>(r.tags||'').split('|')):f==='label'||f==='genre'?site.items.map(r=>r[f]):[];
+  SEED[f].concat(added[f]||[],mine,theirs,current||[]).forEach(v=>{v=String(v||'').trim();if(f==='label')v=oneLabel(v);if(v&&!seen.has(v)){seen.add(v);out.push(v);}});
   if(f==='year')out.sort((a,b)=>b.localeCompare(a));
   else if(f==='price'||f==='qty')out.sort((a,b)=>parseFloat(a)-parseFloat(b));
   else if(f==='label')out.sort((a,b)=>a.localeCompare(b));
@@ -373,6 +427,8 @@ function buildCard(it){
     <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><select data-f="price"></select></div></div>
     <div class="row"><div class="f"><small>Genre</small><select data-f="genre"></select></div><div class="f"><small>Quantity</small><select data-f="qty"></select></div></div>
     <div class="f"><small>Release</small><div class="chips" data-tags="rel"></div></div>
+    <div class="f"><small>Condition notes (tap the ones that apply)</small><div class="chips" data-cond></div></div>
+    <div class="f"><small>Weight in ounces (only you see it)</small><input data-f="weight" inputmode="decimal"></div>
     <div class="f"><small>Description / notes (shows on the site)</small><select data-notes style="margin-bottom:6px"></select><textarea data-f="desc" rows="3"></textarea></div>
     <label class="onsite"><input type="checkbox" data-sent> Already on the site (skipped when sending)</label>
     <button class="b" data-retry style="display:none">Retry lookup</button>
@@ -393,7 +449,11 @@ function buildCard(it){
     if(b.hidden&&el.getBoundingClientRect().top<0)el.scrollIntoView();};
   el.querySelectorAll('[data-f]').forEach(inp=>{
     const f=inp.dataset.f;
-    const edit=()=>{if(inp.value==='__add'||(it[f]||'')===inp.value)return;it[f]=inp.value;changed(it);fillHead(it,el);renderStrip();};
+    const edit=()=>{if(f==='weight')inp.value=inp.value.replace(/[^0-9.]/g,'');
+      if(inp.value==='__add'||(f==='desc'?descOf(it):it[f]||'')===inp.value)return;it[f]=inp.value;
+      if(f==='desc')it.auto=!inp.value.trim();
+      changed(it);fillHead(it,el);renderStrip();
+      if(f==='condition'||f==='format')fillAuto(it,el);};
     if(inp.tagName==='SELECT'){
       inp.addEventListener('change',()=>{
         if(inp.value==='__add'){const v=askNew(f,f);fillSelect(inp,f,v||it[f]);}
@@ -408,7 +468,7 @@ function buildCard(it){
   el.querySelector('[data-file]').addEventListener('change',async e=>{
     const files=[...e.target.files];e.target.value='';
     for(const f of files){it.photos.push(await shrink(f));}
-    changed(it);fillPhotos(it,el);fillHead(it,el);
+    it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);
   });
   el.querySelector('[data-retry]').onclick=()=>{if(it.upc){it.tries=0;it.status='queued';refreshCard(it);enqueue(it.id);}};
   el.querySelector('[data-del]').onclick=async()=>{if(!confirm('Delete this item?'))return;
@@ -426,17 +486,29 @@ function fillPhotos(it,el){
   const box=el.querySelector('[data-ph]');box.innerHTML='';
   it.photos.forEach((b,i)=>{const d=document.createElement('div');d.innerHTML=`<img src="${urlOf(b)}"><i>×</i><em>${i===0?'front':i===1?'back':i+1}</em><span class="mv"><button type="button" aria-label="Move earlier">‹</button><button type="button" aria-label="Move later">›</button></span>`;
     d.querySelectorAll('.mv button').forEach((btn,n)=>{const j=i+(n?1:-1);btn.disabled=j<0||j>=it.photos.length;
-      btn.onclick=()=>{[it.photos[i],it.photos[j]]=[it.photos[j],it.photos[i]];changed(it);fillPhotos(it,el);fillHead(it,el);};});
-    d.querySelector('i').onclick=()=>{it.photos.splice(i,1);changed(it);fillPhotos(it,el);fillHead(it,el);};box.appendChild(d);});
+      btn.onclick=()=>{[it.photos[i],it.photos[j]]=[it.photos[j],it.photos[i]];it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};});
+    d.querySelector('i').onclick=()=>{it.photos.splice(i,1);it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};box.appendChild(d);});
 }
 function fillCard(it,el,force){
   fillHead(it,el);
   el.querySelectorAll('[data-f]').forEach(inp=>{if(!force&&document.activeElement===inp)return;
     if(inp.tagName==='SELECT')fillSelect(inp,inp.dataset.f,it[inp.dataset.f]);else inp.value=it[inp.dataset.f]||'';});
+  fillAuto(it,el);
   const st=el.querySelector('[data-st]');st.textContent=(STATUS[it.status]||'')+(it.debug?'  ['+it.debug+']':'');st.className='st '+(it.status==='found'?'ok':(it.status==='none'||it.status==='limit'||it.status==='error')?'warn':'');
   fillTags(it,el);el.querySelector('[data-sent]').checked=!!it.sent;
   el.querySelector('[data-retry]').style.display=(it.upc&&['none','limit','error'].includes(it.status))?'':'none';
   fillPhotos(it,el);
+}
+function fillAuto(it,el){
+  const d=el.querySelector('[data-f=desc]');if(document.activeElement!==d)d.value=descOf(it);
+  el.querySelector('[data-f=weight]').placeholder=defW(it.format)+' (format default)';
+  const box=el.querySelector('[data-cond]');box.innerHTML='';
+  chipsList().forEach(name=>{const b=document.createElement('button');b.type='button';b.textContent=name;
+    const on=(it.notes||[]).includes(name);b.className=on?'on':'';
+    b.onclick=()=>{const n=it.notes||[];it.notes=on?n.filter(x=>x!==name):n.concat(name);
+      // Tapping a chip goes back to the written-for-you description, unless you typed your own.
+      changed(it);fillAuto(it,el);};
+    box.appendChild(b);});
 }
 function refreshCard(it){const el=cards.get(it.id);if(el)fillCard(it,el,false);}
 function renderList(){
@@ -512,31 +584,43 @@ async function sendToSite(){
   if(!confirm('Send '+batch.length+' item(s) to the site?\n\n'+names+(noPhoto?'\n\n'+noPhoto+' without photos':'')+(noPrice?'\n'+noPrice+' without a price':'')+(bad.length?'\n'+bad.length+' skipped (no title or format)':'')))return;
   sending=true;updateSend();
   try{
-    sendMsg('Connecting…');await api('/api/check');
-    const out=[],revs=new Map();let done=0;const total=batch.reduce((a,x)=>a+x.photos.length,0);
+    sendMsg('Connecting…');await api('/api/check');await syncSite();
+    const out=[],revs=new Map(),sentAs=new Map(),extra={};let done=0;
+    // Photos already on the site are left alone unless they were changed here.
+    const needsPhotos=x=>!onSite(x)||x.photosDirty;
+    const total=batch.reduce((a,x)=>a+(needsPhotos(x)?x.photos.length:0),0);
     for(const it of batch){
       revs.set(it.id,it.rev||0);
-      const photos=[...it.photos],shas=[],thumbs=[];
+      const photos=needsPhotos(it)?[...it.photos]:[],shas=[],thumbs=[];
       for(let i=0;i<photos.length;i++){
         sendMsg('Uploading photo '+(++done)+' of '+total+'. Keep this screen open.');
         shas.push(await upload(await jpeg(photos[i],1600,.8)));
         thumbs.push(await upload(await jpeg(photos[i],800,.76)));
       }
-      out.push({id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,price:it.price,qty:it.qty||'1',
-        genre:it.genre||'',desc:it.desc||'',tags:it.tags||[],photos:shas,thumbs});
+      const now=snap(it),diff=changedFields(it);
+      if(it.photosDirty)diff.push('photos');
+      sentAs.set(it.id,now);
+      const meta={};
+      if(!it.base||diff.includes('weight')){if(parseFloat(it.weight)>0)meta.w=parseFloat(it.weight);else if(diff.includes('weight'))meta.w=null;}
+      if(!onSite(it)||diff.includes('notes')||diff.includes('desc')||diff.includes('condition')){meta.n=it.notes||[];meta.a=isAuto(it)&&!!it.condition;}
+      if(Object.keys(meta).length)extra[it.id]=meta;
+      out.push({changed:diff,id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,price:it.price,qty:it.qty||'1',
+        genre:it.genre||'',desc:descOf(it),tags:it.tags||[],photos:shas,thumbs});
     }
     sendMsg('Saving to the site…');
     await api('/api/items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:out})});
-    batch.forEach(it=>{if((it.rev||0)===revs.get(it.id)){it.sent=true;it.wasSent=true;save(it);refreshCard(it);}});
+    if(Object.keys(extra).length)await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:extra})});
+    batch.forEach(it=>{if((it.rev||0)===revs.get(it.id)){it.base=sentAs.get(it.id);it.photosDirty=false;it.sent=true;it.wasSent=true;save(it);refreshCard(it);}});
     const left=items.filter(x=>!x.sent).length;
     sendMsg('Sent '+out.length+' item(s). The site updates in a minute or two.'+(left?' '+left+' not sent yet.':''));
   }catch(e){sendMsg(e.message+' Nothing was marked as sent.',true);}
   sending=false;renderList();updateSend();
+  syncSite().catch(()=>{});
 }
 document.querySelectorAll('[data-send]').forEach(b=>b.onclick=sendToSite);
 $('#skey').addEventListener('input',e=>{sendKey=e.target.value.trim();dbPut('meta',{k:'skey',v:sendKey});});
 $('#checkBtn').onclick=async()=>{const m=$('#checkMsg');if(!sendKey){m.textContent='Enter the passcode first.';return;}
-  m.textContent='Testing…';try{await api('/api/check');m.textContent='Connected. Ready to send.';}catch(e){m.textContent=e.message;}};
+  m.textContent='Testing…';try{await api('/api/check');await syncSite();m.textContent='Connected. Ready to send.';}catch(e){m.textContent=e.message;}};
 $('#markBtn').onclick=()=>{const todo=items.filter(x=>!x.sent);if(!todo.length)return;
   if(!confirm('Mark '+todo.length+' item(s) as already on the site? They will not be sent.'))return;
   todo.forEach(it=>{it.sent=true;save(it);refreshCard(it);});renderList();$('#checkMsg').textContent='Marked '+todo.length+' item(s).';};
@@ -574,7 +658,7 @@ function makeCSV(){
   const head=['upc','title','format','year','label','condition','price','photo_files','genre','desc','tags','qty'];
   const lines=[head.join(',')];
   exportRows().forEach(({it,price,files})=>{
-    lines.push([it.upc,it.title,it.format,it.year,it.label,it.condition,price,files.map(f=>f.name).join('|'),it.genre,it.desc,(it.tags||[]).join('|'),it.qty||'1'].map(csvCell).join(','));
+    lines.push([it.upc,it.title,it.format,it.year,it.label,it.condition,price,files.map(f=>f.name).join('|'),it.genre,descOf(it),(it.tags||[]).join('|'),it.qty||'1'].map(csvCell).join(','));
   });
   return new Blob(['\ufeff'+lines.join('\r\n')+'\r\n'],{type:'text/csv'});
 }
@@ -623,6 +707,7 @@ try{const t=new File(['x'],'x.csv',{type:'text/csv'});if(navigator.canShare&&nav
   items.forEach(it=>{if(!Array.isArray(it.photos))it.photos=[];if(it.status==='looking'||it.status==='queued'){it.status='queued';}});
   renderList();renderStrip();
   items.forEach(it=>{if(it.status==='queued'&&it.upc)enqueue(it.id);});
+  syncSite().catch(()=>{});
 })();
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();});
 </script>
