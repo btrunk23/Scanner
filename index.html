@@ -148,11 +148,27 @@ const USED0='Curated for collectors. Most items are sourced from private estates
 let site={items:[],cfg:{}};
 const chipsList=()=>Array.isArray(site.cfg.chips)?site.cfg.chips:CHIPS0;
 const defW=f=>(site.cfg.defaults&&typeof site.cfg.defaults[f]==='number')?site.cfg.defaults[f]:(DEF[f]||4);
+// Each [details] takes what its own line asks for: disc chips, case chips, the grade, or all of them.
+function fillScript(scr,cond,notes){
+  const list=a=>a.length?a.join('. ')+'.':'',disc=notes.filter(n=>/\bdis[ck]s?\b/i.test(n)),rest=notes.filter(n=>!disc.includes(n));
+  const labelled=/(disc|case) condition:\s*\[details\]/i.test(scr);
+  let used=false;
+  const lines=scr.split(/\n+/).map(line=>{
+    let empty=false;
+    if(labelled)line=line.replace(/\s+with\s+\[details\]/i,'');
+    line=line.replace(/\bused\s+\[details\](?=\s+condition)/i,m=>{used=true;return m.replace('[details]','Good')});
+    line=line.replace(/(disc|case) condition:\s*\[details\]/ig,(m,w)=>{used=true;const a=w.toLowerCase()==='disc'?disc:rest;if(!a.length){empty=true;return''}return m.replace('[details]',list(a))});
+    line=line.replace(/\[details\]/g,()=>{used=true;return list(notes)}).trim();
+    if(empty&&!line)return'';
+    return line&&!/[.!?:]$/.test(line)?line+'.':line;
+  }).filter(Boolean);
+  if(!used)lines.push(list(notes));
+  return lines.join(' ').replace(/\s+/g,' ').trim();
+}
 function buildDesc(cond,notes){
   const key=isNewCond(cond)?'scriptNew':'scriptUsed';
   const scr=typeof site.cfg[key]==='string'?site.cfg[key]:(isNewCond(cond)?NEW0:USED0);
-  const det=notes.length?notes.join('. ')+'.':'';
-  return (scr.includes('[details]')?scr.replace('[details]',det):scr+' '+det).replace(/\s+/g,' ').trim();
+  return fillScript(scr,cond,notes);
 }
 // The description is written from the script unless you typed your own.
 const isAuto=it=>it.auto!==undefined?it.auto:!String(it.desc||'').trim();
