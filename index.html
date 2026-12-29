@@ -57,6 +57,7 @@ textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;
 .onsite{display:flex;gap:8px;align-items:center;margin:10px 0;font-size:14px}.onsite input{width:auto}
 button.b:disabled{opacity:.5}
 .combodd{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto;margin-top:4px;padding:6px;border:1px solid var(--line);border-radius:10px;-webkit-overflow-scrolling:touch}.combodd button{flex:none;min-height:40px;text-align:left;padding:0 10px;border:0;border-radius:8px;background:rgba(127,127,127,.16);color:inherit;font:inherit}
+.drop{margin:8px 0;border:1px solid var(--line);border-radius:8px;background:var(--card)}.drop summary{padding:12px;cursor:pointer;font-weight:600}.drop summary span{color:var(--acc);font-weight:600}.drop .chips{padding:0 10px}.drop input{display:block;width:calc(100% - 20px);margin:10px}
 </style>
 </head>
 <body>
@@ -450,8 +451,8 @@ function buildCard(it){
     <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><input class="combo" data-f="price" autocomplete="off" placeholder="Type or pick" inputmode="decimal" data-pre="$"></div></div>
     <div class="row"><div class="f"><small>Genre</small><input class="combo" data-f="genre" autocomplete="off" placeholder="Type or pick" ></div><div class="f"><small>Quantity</small><input class="combo" data-f="qty" autocomplete="off" placeholder="Type or pick" inputmode="numeric"></div></div>
     <div class="f" data-relbox hidden><small>Release date</small><input type="date" data-f="release"></div>
-    <div class="f"><small>Release</small><div class="chips" data-tags="rel"></div><input data-newtag placeholder="Type a new one" autocomplete="off" style="margin-top:6px"></div>
-    <div class="f"><small>Condition notes (tap the ones that apply)</small><div class="chips" data-cond></div></div>
+    <details class="drop"><summary>Release<span data-relcount></span></summary><div class="chips" data-tags="rel"></div><input data-newtag placeholder="Type a new one" autocomplete="off" enterkeyhint="done"></details>
+    <details class="drop"><summary>Condition notes<span data-notecount></span></summary><div class="chips" data-cond></div><input data-newnote placeholder="Type a new note" autocomplete="off" enterkeyhint="done"></details>
     <div class="f"><small>Weight in ounces</small><input data-f="weight" inputmode="decimal"></div>
     <div class="f"><small>Description</small><textarea data-f="desc" rows="3"></textarea></div>
     <label class="onsite"><input type="checkbox" data-sent> Already on the site (skipped when sending)</label>
@@ -484,6 +485,16 @@ function buildCard(it){
     inp.addEventListener('change',edit);
     if(f==='label')inp.addEventListener('change',()=>{const v=oneLabel(inp.value);if(v!==inp.value){inp.value=v;edit();}});
   });
+  // A typed note is saved to the site's list, so /edit has the same ones.
+  const nn=el.querySelector('[data-newnote]');
+  nn.addEventListener('change',async()=>{const v=nn.value.replace(/\s+/g,' ').trim().slice(0,80);if(!v)return;
+    try{if(!sendKey)throw new Error('Enter your passcode on the Export tab first.');await syncSite();
+      if(!chipsList().includes(v)){const list=chipsList().concat(v);
+        await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:{chips:list}})});
+        site.cfg.chips=list;dbPut('meta',{k:'cfg',v:site.cfg});}
+      nn.value='';if(!(it.notes||[]).includes(v)){it.notes=(it.notes||[]).concat(v);changed(it);}
+      items.forEach(refreshCard);fillHead(it,el);
+    }catch(e){alert('Note not saved. '+e.message);}});
   const nt=el.querySelector('[data-newtag]');
   nt.addEventListener('change',()=>{const v=nt.value.replace(/\|/g,'').trim().slice(0,40);nt.value='';if(!v)return;remember('rel',v);const t=it.tags||[];if(!t.includes(v)){it.tags=t.concat(v);changed(it);}fillTags(it,el);fillHead(it,el);});
   el.querySelector('.shot').onclick=e=>{e.stopPropagation();el.querySelector('[data-file]').click();};
@@ -529,6 +540,8 @@ function fillAuto(it,el){
   const d=el.querySelector('[data-f=desc]');if(document.activeElement!==d)d.value=descOf(it);
   el.querySelector('[data-relbox]').hidden=it.condition!=='Preorder';
   el.querySelector('[data-f=weight]').placeholder=defW(it.format)+' (format default)';
+  const picks=chipsList().filter(n=>(it.notes||[]).includes(n)).length;
+  el.querySelector('[data-notecount]').textContent=picks?' · '+picks+' picked':'';
   const box=el.querySelector('[data-cond]');box.innerHTML='';
   chipsList().forEach(name=>{const b=document.createElement('button');b.type='button';b.textContent=name;
     const on=(it.notes||[]).includes(name);b.className=on?'on':'';
@@ -565,6 +578,7 @@ function renderStrip(){
 
 /* ---------- send to site ---------- */
 function fillTags(it,el){
+  const tn=(it.tags||[]).length;el.querySelector('[data-relcount]').textContent=tn?' · '+tn+' picked':'';
   ['rel'].forEach(k=>{const box=el.querySelector('[data-tags='+k+']');box.innerHTML='';
     const button=(text,on,tap)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=on?'on':'';b.onclick=tap;box.appendChild(b);};
     const set=t=>{it.tags=t;changed(it);fillTags(it,el);fillHead(it,el);};
