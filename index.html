@@ -38,7 +38,7 @@ input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:
 .meta span{font-size:13px;color:var(--mut)}
 .body{padding:4px 12px 12px;border-top:1px solid var(--line)}
 .st{font-size:13px;margin:6px 0}.st.ok{color:var(--ok)}.st.warn{color:var(--warn)}
-.ph{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.ph[hidden]{display:none!important}.ph{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .ph div{position:relative}.ph .mv{display:flex;gap:4px;margin-top:4px}.ph .mv button{flex:1;min-height:36px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:16px}.ph .mv button:disabled{opacity:.3}.ph img{width:76px;height:76px;object-fit:cover;border-radius:8px;display:block}
 .ph .turn{display:block;width:100%;min-height:36px;margin-top:4px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:13px}
 .ph div.wide img{outline:3px solid var(--bad)}.ph div.wide .turn{background:var(--bad);border-color:var(--bad);color:#fff}
@@ -56,6 +56,7 @@ textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;
 .group>button{padding:8px 12px;font-size:13px}
 .onsite{display:flex;gap:8px;align-items:center;margin:10px 0;font-size:14px}.onsite input{width:auto}
 button.b:disabled{opacity:.5}
+.combodd{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto;margin-top:4px;padding:6px;border:1px solid var(--line);border-radius:10px;-webkit-overflow-scrolling:touch}.combodd button{flex:none;min-height:40px;text-align:left;padding:0 10px;border:0;border-radius:8px;background:rgba(127,127,127,.16);color:inherit;font:inherit}
 </style>
 </head>
 <body>
@@ -115,7 +116,9 @@ button.b:disabled{opacity:.5}
 
 <script>
 const FORMATS=['4K UHD','Blu-ray','DVD','VHS'];
-const CONDS=['New','Like New','Very Good','Good'];
+const CONDS=['New','Good','Preorder'];
+const condName=c=>c==='Good'?'Used - Good':c;
+const isNewCond=c=>c==='New'||c==='Preorder';
 const $=s=>document.querySelector(s);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let items=[],db=null,dbOK=true,sendKey='',sending=false;
@@ -146,15 +149,15 @@ let site={items:[],cfg:{}};
 const chipsList=()=>Array.isArray(site.cfg.chips)?site.cfg.chips:CHIPS0;
 const defW=f=>(site.cfg.defaults&&typeof site.cfg.defaults[f]==='number')?site.cfg.defaults[f]:(DEF[f]||4);
 function buildDesc(cond,notes){
-  const key=cond==='New'?'scriptNew':'scriptUsed';
-  const scr=typeof site.cfg[key]==='string'?site.cfg[key]:(cond==='New'?NEW0:USED0);
+  const key=isNewCond(cond)?'scriptNew':'scriptUsed';
+  const scr=typeof site.cfg[key]==='string'?site.cfg[key]:(isNewCond(cond)?NEW0:USED0);
   const det=notes.length?notes.join('. ')+'.':'';
   return (scr.includes('[details]')?scr.replace('[details]',det):scr+' '+det).replace(/\s+/g,' ').trim();
 }
 // The description is written from the script unless you typed your own.
 const isAuto=it=>it.auto!==undefined?it.auto:!String(it.desc||'').trim();
 const descOf=it=>isAuto(it)?(it.condition?buildDesc(it.condition,(it.notes||[]).filter(n=>chipsList().includes(n))):''):(it.desc||'');
-const FIELDS=['upc','title','format','year','label','condition','price','qty','genre','desc','tags','weight','notes'];
+const FIELDS=['upc','title','format','year','label','condition','release','price','qty','genre','desc','tags','weight','notes'];
 function snap(it){
   const o={};
   FIELDS.forEach(f=>{o[f]=f==='desc'?descOf(it):f==='tags'||f==='notes'?(it[f]||[]).join('|'):String(it[f]||(f==='qty'?'1':''));});
@@ -165,7 +168,7 @@ const changedFields=(it)=>{if(!it.base)return[];const now=snap(it);return FIELDS
 // Bring items that are on the site up to date with /edit. Changes made here and not sent yet are kept. Nothing is deleted.
 function takeSite(it,row){
   const m=(site.cfg.items||{})[it.id]||{};
-  const theirs={upc:row.upc,title:row.title,format:row.format,year:row.year,label:row.label,condition:row.condition,price:row.price,
+  const theirs={upc:row.upc,title:row.title,format:row.format,year:row.year,label:row.label,condition:row.condition,release:row.release,price:row.price,
     qty:row.qty===''?'1':row.qty,genre:row.genre,desc:row.desc,tags:row.tags,weight:typeof m.w==='number'?String(m.w):'',notes:(m.n||[]).join('|')};
   const mine=new Set(changedFields(it)),known=!!it.base;
   if(!it.sent&&!known)return;
@@ -183,6 +186,7 @@ async function syncSite(){
   if(!sendKey)return;
   const [list,conf]=await Promise.all([api('/api/list'),api('/api/config')]);
   site={items:list.items||[],cfg:conf.config||{}};
+  dbPut('meta',{k:'cfg',v:site.cfg});
   const rows=new Map(site.items.map(r=>[r.id,r]));
   items.forEach(it=>{const row=rows.get(it.id);if(row){takeSite(it,row);save(it);}});
   items.forEach(refreshCard);renderStrip();updateSend();
@@ -214,11 +218,11 @@ function askNew(f,name){
 }
 function fillSelect(sel,f,current){
   sel.innerHTML='';
-  if(f!=='format')sel.add(new Option('+ Add new…','__add'));
   sel.add(new Option('',''));
-  (f==='format'?FORMATS:choices(f,current)).forEach(v=>sel.add(new Option(f==='price'?'$'+v:v,v)));
+  (f==='format'?FORMATS:CONDS).forEach(v=>sel.add(new Option(f==='condition'?condName(v):v,v)));
   sel.value=current||'';
 }
+function comboOpts(inp){return choices(inp.dataset.f).filter(v=>v!==inp.value.trim());}
 function fillNotes(sel){
   sel.innerHTML='';
   sel.add(new Option('Saved notes…',''));
@@ -390,15 +394,11 @@ async function shrink(file){
     const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
     const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));return b||file;}catch(e){return file;}
 }
-// Sideways means wider than tall. Turn it a quarter turn to the right.
-async function isWide(b){try{const m=await createImageBitmap(b,{imageOrientation:'from-image'});return m.width>m.height;}catch(e){return false;}}
-async function turn(b){const m=await createImageBitmap(b,{imageOrientation:'from-image'});
-  const c=document.createElement('canvas');c.width=m.height;c.height=m.width;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(m,0,0);
-  return(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)))||b;}
 function extOf(b){const t=(b.type||'').toLowerCase();return t.includes('jpeg')?'jpg':t.includes('png')?'png':t.includes('webp')?'webp':t.includes('heic')?'heic':'jpg';}
 
 /* ---------- list UI ---------- */
 const cards=new Map();
+const openPhotos=new Set();
 const picked=new Set();
 function updatePicked(){
   ['off','on'].forEach(g=>{const d=$('[data-g='+g+']'),ids=groupIds(g);
@@ -425,59 +425,56 @@ function buildCard(it){
   el.innerHTML=`<div class="head"><input type="checkbox" class="pick" aria-label="Check to delete"><button type="button" class="shot" aria-label="Add photos">+<img class="thumb" alt=""></button><div class="meta"><b class="t"></b><span class="s"></span></div><span class="chev">›</span></div>
   <div class="body" hidden>
     <div class="st" data-st></div>
-    <div class="f"><small>Photos (first = front, second = back)</small><div class="ph" data-ph></div>
+    <div class="f"><small>Photos (first = front, second = back)</small><button type="button" class="b" data-phtoggle></button><div class="ph" data-ph hidden></div>
       <label class="b">Add photos<input type="file" accept="image/*" multiple hidden data-file></label></div>
     <div class="f"><small>UPC</small><input data-f="upc" inputmode="numeric"></div>
     <div class="f"><small>Title</small><input data-f="title"></div>
-    <div class="row"><div class="f"><small>Format</small><select data-f="format"></select></div><div class="f"><small>Year</small><select data-f="year"></select></div></div>
-    <div class="f"><small>Label</small><select data-f="label"></select></div>
-    <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><select data-f="price"></select></div></div>
-    <div class="row"><div class="f"><small>Genre</small><select data-f="genre"></select></div><div class="f"><small>Quantity</small><select data-f="qty"></select></div></div>
-    <div class="f"><small>Release</small><div class="chips" data-tags="rel"></div></div>
+    <div class="row"><div class="f"><small>Format</small><select data-f="format"></select></div><div class="f"><small>Year</small><input class="combo" data-f="year" autocomplete="off" placeholder="Type or pick" inputmode="numeric"></div></div>
+    <div class="f"><small>Label</small><input class="combo" data-f="label" autocomplete="off" placeholder="Type or pick" ></div>
+    <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><input class="combo" data-f="price" autocomplete="off" placeholder="Type or pick" inputmode="decimal" data-pre="$"></div></div>
+    <div class="row"><div class="f"><small>Genre</small><input class="combo" data-f="genre" autocomplete="off" placeholder="Type or pick" ></div><div class="f"><small>Quantity</small><input class="combo" data-f="qty" autocomplete="off" placeholder="Type or pick" inputmode="numeric"></div></div>
+    <div class="f" data-relbox hidden><small>Release date</small><input type="date" data-f="release"></div>
+    <div class="f"><small>Release</small><div class="chips" data-tags="rel"></div><input data-newtag placeholder="Type a new one" autocomplete="off" style="margin-top:6px"></div>
     <div class="f"><small>Condition notes (tap the ones that apply)</small><div class="chips" data-cond></div></div>
-    <div class="f"><small>Weight in ounces (only you see it)</small><input data-f="weight" inputmode="decimal"></div>
-    <div class="f"><small>Description / notes (shows on the site)</small><select data-notes style="margin-bottom:6px"></select><textarea data-f="desc" rows="3"></textarea></div>
+    <div class="f"><small>Weight in ounces</small><input data-f="weight" inputmode="decimal"></div>
+    <div class="f"><small>Description</small><textarea data-f="desc" rows="3"></textarea></div>
     <label class="onsite"><input type="checkbox" data-sent> Already on the site (skipped when sending)</label>
     <button class="b" data-retry style="display:none">Retry lookup</button>
     <button class="b d" data-del>Delete item</button>
   </div>`;
-  const notes=el.querySelector('[data-notes]');
-  fillNotes(notes);
-  notes.onchange=()=>{const box=el.querySelector('[data-f=desc]');
-    if(notes.value==='__add'){const t=box.value.trim();if(t){remember('desc',t);alert('Note saved.');}else alert('Type the note first, then save it.');}
-    else if(notes.value){box.value=notes.value;box.dispatchEvent(new Event('change'));}
-    fillNotes(notes);};
   const pick=el.querySelector('.pick');
   pick.onclick=e=>e.stopPropagation();
   pick.onchange=()=>{pick.checked?picked.add(it.id):picked.delete(it.id);updatePicked();};
   el.querySelector('[data-sent]').onchange=e=>{it.sent=e.target.checked;save(it);fillHead(it,el);updateSend();};
-  el.querySelector('.head').onclick=()=>{const b=el.querySelector('.body');if(b.hidden){fillCard(it,el,false);fillNotes(el.querySelector('[data-notes]'));}setOpen(el,b.hidden);
+  el.querySelector('.head').onclick=()=>{const b=el.querySelector('.body');if(b.hidden)fillCard(it,el,false);setOpen(el,b.hidden);
     // Closing from further down: bring this bar to the top so the next one is right there.
     if(b.hidden&&el.getBoundingClientRect().top<0)el.scrollIntoView();};
   el.querySelectorAll('[data-f]').forEach(inp=>{
     const f=inp.dataset.f;
     const edit=()=>{if(f==='weight')inp.value=inp.value.replace(/[^0-9.]/g,'');
-      if(inp.value==='__add'||(f==='desc'?descOf(it):it[f]||'')===inp.value)return;it[f]=inp.value;
+      if(f==='price')inp.value=inp.value.replace(/[^0-9.]/g,'');
+      if(f==='qty')inp.value=inp.value.replace(/\D/g,'');
+      if((f==='desc'?descOf(it):it[f]||'')===inp.value)return;it[f]=inp.value;
       if(f==='desc')it.auto=!inp.value.trim();
       changed(it);fillHead(it,el);renderStrip();
       if(f==='condition'||f==='format')fillAuto(it,el);};
     if(inp.tagName==='SELECT'){
       inp.addEventListener('change',()=>{
-        if(inp.value==='__add'){const v=askNew(f,f);fillSelect(inp,f,v||it[f]);}
         edit();
       });
       return;
     }
     inp.addEventListener('input',edit);
     inp.addEventListener('change',edit);
+    if(f==='label')inp.addEventListener('change',()=>{const v=oneLabel(inp.value);if(v!==inp.value){inp.value=v;edit();}});
   });
+  const nt=el.querySelector('[data-newtag]');
+  nt.addEventListener('change',()=>{const v=nt.value.replace(/\|/g,'').trim().slice(0,40);nt.value='';if(!v)return;remember('rel',v);const t=it.tags||[];if(!t.includes(v)){it.tags=t.concat(v);changed(it);}fillTags(it,el);fillHead(it,el);});
   el.querySelector('.shot').onclick=e=>{e.stopPropagation();el.querySelector('[data-file]').click();};
   el.querySelector('[data-file]').addEventListener('change',async e=>{
     const files=[...e.target.files];e.target.value='';
-    let wide=0;
-    for(const f of files){const p=await shrink(f);if(await isWide(p))wide++;it.photos.push(p);}
+    for(const f of files)it.photos.push(await shrink(f));
     it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);
-    if(wide)alert((wide===1?'A photo is':wide+' photos are')+' sideways. Tap Turn under it until it stands up, or delete it and retake it.');
   });
   el.querySelector('[data-retry]').onclick=()=>{if(it.upc){it.tries=0;it.status='queued';refreshCard(it);enqueue(it.id);}};
   el.querySelector('[data-del]').onclick=async()=>{if(!confirm('Delete this item?'))return;
@@ -487,19 +484,19 @@ function buildCard(it){
 function setOpen(el,open){el.querySelector('.body').hidden=!open;el.classList.toggle('open',open);el.querySelector('.chev').textContent=open?'⌄':'›';}
 function fillHead(it,el){
   el.querySelector('.t').textContent=it.title||(it.upc?'UPC '+it.upc:'(no UPC)');
-  const bits=[it.sent?'✓ On site':it.wasSent?'Edited, send again':'',it.format,it.year,it.condition,it.price?'$'+it.price:''].filter(Boolean).join(' · ');
+  const bits=[it.sent?'✓ On site':it.wasSent?'Edited, send again':'',it.format,it.year,condName(it.condition),it.price?'$'+it.price:''].filter(Boolean).join(' · ');
   el.querySelector('.s').textContent=bits||it.upc||'';
   const th=el.querySelector('.thumb');if(it.photos[0]){th.src=urlOf(it.photos[0]);}else th.removeAttribute('src');
 }
 function fillPhotos(it,el){
   const box=el.querySelector('[data-ph]');box.innerHTML='';
+  const tg=el.querySelector('[data-phtoggle]'),n=it.photos.length,open=openPhotos.has(it.id);
+  tg.hidden=!n;tg.textContent=(open?'Hide ':'Show ')+n+(n===1?' photo':' photos');box.hidden=!open;
+  tg.onclick=()=>{open?openPhotos.delete(it.id):openPhotos.add(it.id);fillPhotos(it,el);};
+  if(!open)return;
   it.photos.forEach((b,i)=>{const d=document.createElement('div');d.innerHTML=`<img src="${urlOf(b)}"><i>×</i><em>${i===0?'front':i===1?'back':i+1}</em><span class="mv"><button type="button" aria-label="Move earlier">‹</button><button type="button" aria-label="Move later">›</button></span>`;
     d.querySelectorAll('.mv button').forEach((btn,n)=>{const j=i+(n?1:-1);btn.disabled=j<0||j>=it.photos.length;
       btn.onclick=()=>{[it.photos[i],it.photos[j]]=[it.photos[j],it.photos[i]];it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};});
-    const rot=document.createElement('button');rot.type='button';rot.className='turn';rot.textContent='↻ Turn';
-    rot.onclick=async()=>{rot.disabled=true;const k=it.photos.indexOf(b);if(k<0)return;it.photos[k]=await turn(b);it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};
-    d.appendChild(rot);
-    const im=d.querySelector('img'),flag=()=>d.classList.toggle('wide',im.naturalWidth>im.naturalHeight);im.onload=flag;if(im.complete)flag();
     d.querySelector('i').onclick=()=>{it.photos.splice(i,1);it.photosDirty=true;changed(it);fillPhotos(it,el);fillHead(it,el);};box.appendChild(d);});
 }
 function fillCard(it,el,force){
@@ -514,6 +511,7 @@ function fillCard(it,el,force){
 }
 function fillAuto(it,el){
   const d=el.querySelector('[data-f=desc]');if(document.activeElement!==d)d.value=descOf(it);
+  el.querySelector('[data-relbox]').hidden=it.condition!=='Preorder';
   el.querySelector('[data-f=weight]').placeholder=defW(it.format)+' (format default)';
   const box=el.querySelector('[data-cond]');box.innerHTML='';
   chipsList().forEach(name=>{const b=document.createElement('button');b.type='button';b.textContent=name;
@@ -544,7 +542,7 @@ function renderStrip(){
     const label=it.title||(it.status==='looking'||it.status==='queued'?'Looking up…':it.status==='none'?'Not found':it.status==='limit'?'Lookup limit':it.status==='error'?'Lookup failed':'(no title)');
     d.innerHTML=`<div style="flex:1;min-width:0"><b></b><div style="color:var(--mut)"></div></div><span style="color:var(--acc)">Edit</span>`;
     d.querySelector('b').textContent=label;d.querySelector('div div').textContent=[it.upc,it.format,it.year].filter(Boolean).join(' · ');
-    d.onclick=()=>{showTab('list');const el=cards.get(it.id);if(el){el.closest('details').open=true;fillCard(it,el,false);fillNotes(el.querySelector('[data-notes]'));setOpen(el,true);el.scrollIntoView({block:'start'});}};
+    d.onclick=()=>{showTab('list');const el=cards.get(it.id);if(el){el.closest('details').open=true;fillCard(it,el,false);setOpen(el,true);el.scrollIntoView({block:'start'});}};
     box.appendChild(d);
   });
 }
@@ -554,7 +552,6 @@ function fillTags(it,el){
   ['rel'].forEach(k=>{const box=el.querySelector('[data-tags='+k+']');box.innerHTML='';
     const button=(text,on,tap)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=on?'on':'';b.onclick=tap;box.appendChild(b);};
     const set=t=>{it.tags=t;changed(it);fillTags(it,el);fillHead(it,el);};
-    button('+ Add new',false,()=>{const v=askNew(k,'release');if(!v)return;const t=it.tags||[];if(t.includes(v))fillTags(it,el);else set(t.concat(v));});
     [...new Set(choices('pack').concat(choices('rel')))].forEach(name=>{const on=(it.tags||[]).includes(name);
       button(name,on,()=>{const t=it.tags||[];set(t.includes(name)?t.filter(x=>x!==name):t.concat(name));});});
   });
@@ -592,10 +589,8 @@ async function sendToSite(){
   const good=todo.filter(x=>!bad.includes(x));
   if(!good.length){sendMsg('Nothing sent. Each item needs a title and a format (not Other).',true);return;}
   const batch=good.slice(0,100);
-  // Photos about to be uploaded must all stand upright.
-  const sideways=[];
-  for(const x of batch){if(onSite(x)&&!x.photosDirty)continue;for(const p of x.photos)if(await isWide(p)){sideways.push(x.title);break;}}
-  if(sideways.length){alert('Nothing sent. Turn or retake the sideways photo on:\n\n'+sideways.map(t=>'• '+t).join('\n'));return;}
+  const nodate=batch.filter(x=>x.condition==='Preorder'&&!x.release);
+  if(nodate.length){alert('Nothing sent. Add a release date to:\n\n'+nodate.map(x=>'• '+x.title).join('\n'));return;}
   const noPhoto=batch.filter(x=>!x.photos.length).length,noPrice=batch.filter(x=>!String(x.price).trim()).length;
   const names=batch.slice(0,12).map(x=>'• '+x.title).join('\n')+(batch.length>12?'\n…and '+(batch.length-12)+' more':'');
   if(!confirm('Send '+batch.length+' item(s) to the site?\n\n'+names+(noPhoto?'\n\n'+noPhoto+' without photos':'')+(noPrice?'\n'+noPrice+' without a price':'')+(bad.length?'\n'+bad.length+' skipped (no title or format)':'')))return;
@@ -623,7 +618,7 @@ async function sendToSite(){
       if(!it.base||diff.includes('weight')){if(parseFloat(it.weight)>0)meta.w=parseFloat(it.weight);else if(diff.includes('weight'))meta.w=null;}
       if(!onSite(it)||diff.includes('notes')||diff.includes('desc')||diff.includes('condition')){meta.n=it.notes||[];meta.a=isAuto(it)&&!!it.condition;}
       if(Object.keys(meta).length)extra[it.id]=meta;
-      out.push({changed:diff,id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,price:it.price,qty:it.qty||'1',
+      out.push({changed:diff,id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,release:it.release||'',price:it.price,qty:it.qty||'1',
         genre:it.genre||'',desc:descOf(it),tags:it.tags||[],photos:shas,thumbs});
     }
     sendMsg('Saving to the site…');
@@ -638,6 +633,7 @@ async function sendToSite(){
 }
 document.querySelectorAll('[data-send]').forEach(b=>b.onclick=sendToSite);
 $('#skey').addEventListener('input',e=>{sendKey=e.target.value.trim();dbPut('meta',{k:'skey',v:sendKey});});
+$('#skey').addEventListener('change',()=>syncSite().then(()=>sendMsg('')).catch(e=>sendMsg(e.message,true)));
 $('#checkBtn').onclick=async()=>{const m=$('#checkMsg');if(!sendKey){m.textContent='Enter the passcode first.';return;}
   m.textContent='Testing…';try{await api('/api/check');await syncSite();m.textContent='Connected. Ready to send.';}catch(e){m.textContent=e.message;}};
 $('#markBtn').onclick=()=>{const todo=items.filter(x=>!x.sent);if(!todo.length)return;
@@ -720,15 +716,35 @@ try{const t=new File(['x'],'x.csv',{type:'text/csv'});if(navigator.canShare&&nav
     items=(await dbAll('items')).sort((a,b)=>a.created-b.created);
     const meta=await dbAll('meta');
     const o=meta.find(x=>x.k==='opts');if(o)added=o.v||{};
+    const c=meta.find(x=>x.k==='cfg');if(c)site.cfg=c.v||{};
     const k=meta.find(x=>x.k==='skey');if(k){sendKey=k.v||'';$('#skey').value=sendKey;}
     try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
   }
   items.forEach(it=>{if(!Array.isArray(it.photos))it.photos=[];if(it.status==='looking'||it.status==='queued'){it.status='queued';}});
+  const old=c=>c==='Like New'||c==='Very Good'?'Good':c;
+  items.forEach(it=>{it.condition=old(it.condition||'');if(it.base)it.base.condition=old(it.base.condition||'');});
   renderList();renderStrip();
+  if(!sendKey)sendMsg('Not connected to the site. Enter your passcode on the Export tab to load your scripts and notes.',true);
   items.forEach(it=>{if(it.status==='queued'&&it.upc)enqueue(it.id);});
-  syncSite().catch(()=>{});
+  syncSite().catch(e=>sendMsg(e.message+' Using the last scripts saved on this phone.',true));
 })();
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();});
+
+/* ---------- type-or-pick box ---------- */
+(()=>{let box=null,cur=null,tm;
+  const close=()=>{if(box)box.remove();box=cur=null};
+  function open(inp,typed){clearTimeout(tm);close();if(!inp.isConnected)return;
+    const q=typed?inp.value.trim().toLowerCase():'',list=comboOpts(inp).filter(v=>!q||String(v).toLowerCase().includes(q));
+    if(!list.length)return;box=document.createElement('div');box.className='combodd';cur=inp;
+    list.forEach(v=>{const b=document.createElement('button');b.type='button';b.textContent=(inp.dataset.pre||'')+v;
+      b.addEventListener('mousedown',e=>e.preventDefault());
+      b.onclick=e=>{e.preventDefault();clearTimeout(tm);inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));close();inp.blur()};box.appendChild(b)});
+    inp.insertAdjacentElement('afterend',box)}
+  document.addEventListener('focusin',e=>{if(e.target.classList.contains('combo'))open(e.target,false)});
+  document.addEventListener('input',e=>{if(e.target.classList.contains('combo')&&document.activeElement===e.target)open(e.target,true)});
+  document.addEventListener('focusout',e=>{if(e.target===cur)tm=setTimeout(close,300)});
+  document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('combo'))e.target.blur()});
+})();
 </script>
 </body>
 </html>
