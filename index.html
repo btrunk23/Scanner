@@ -58,6 +58,8 @@ textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;
 .bulk{display:flex;flex-wrap:wrap;align-items:center;margin:4px 0}
 .group>summary{padding:12px 2px;font-weight:700;cursor:pointer}
 .group>button{padding:8px 12px;font-size:13px}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;min-height:44px}
+input[type=date]:disabled{opacity:.4}
 .onsite{display:flex;gap:8px;align-items:center;margin:10px 0;font-size:14px}.onsite input{width:auto}
 button.b:disabled{opacity:.5}
 .combodd{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto;margin-top:4px;padding:6px;border:1px solid var(--line);border-radius:10px;-webkit-overflow-scrolling:touch}.combodd button{flex:none;min-height:40px;text-align:left;padding:0 10px;border:0;border-radius:8px;background:rgba(127,127,127,.16);color:inherit;font:inherit}
@@ -480,7 +482,7 @@ function buildCard(it){
     <div class="f"><small>Label</small><input class="combo" data-f="label" autocomplete="off" placeholder="Type or pick" ></div>
     <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><input class="combo" data-f="price" autocomplete="off" placeholder="Type or pick" inputmode="decimal" data-pre="$"></div></div>
     <div class="row"><div class="f"><small>Genre</small><input class="combo" data-f="genre" autocomplete="off" placeholder="Type or pick" ></div><div class="f"><small>Quantity</small><input class="combo" data-f="qty" autocomplete="off" placeholder="Type or pick" inputmode="numeric"></div></div>
-    <div class="f" data-relbox hidden><small>Release date</small><input type="date" data-f="release"></div>
+    <div class="f" data-relbox hidden><small>Release date</small><input type="date" data-f="release"><label class="onsite"><input type="checkbox" data-tba> No date yet (TBA)</label></div>
     <details class="drop"><summary>Release<span data-relcount></span></summary><div class="chips" data-tags="rel"></div></details>
     <details class="drop"><summary>Condition notes<span data-notecount></span></summary><div class="chips" data-cond></div></details>
     <div class="f"><small>Add a note</small><textarea data-extra rows="2" placeholder="Type anything else"></textarea></div>
@@ -493,6 +495,7 @@ function buildCard(it){
   const pick=el.querySelector('.pick');
   pick.onclick=e=>e.stopPropagation();
   pick.onchange=()=>{pick.checked?picked.add(it.id):picked.delete(it.id);updatePicked();};
+  el.querySelector('[data-tba]').onchange=e=>{it.release=e.target.checked?'TBA':'';el.querySelector('[data-f=release]').value='';changed(it);fillAuto(it,el);fillHead(it,el);};
   el.querySelector('[data-sent]').onchange=e=>{it.sent=e.target.checked;save(it);fillHead(it,el);updateSend();};
   el.querySelector('.head').onclick=()=>{const b=el.querySelector('.body');if(b.hidden)fillCard(it,el,false);setOpen(el,b.hidden);
     // Closing from further down: bring this bar to the top so the next one is right there.
@@ -562,6 +565,7 @@ function fillCard(it,el,force){
 function fillAuto(it,el){
   const d=el.querySelector('[data-f=desc]');if(document.activeElement!==d)d.value=descOf(it);
   el.querySelector('[data-relbox]').hidden=it.condition!=='Preorder';
+  const tba=it.release==='TBA';el.querySelector('[data-tba]').checked=tba;el.querySelector('[data-f=release]').disabled=tba;
   el.querySelector('[data-f=weight]').placeholder=defW(it.format)+' (format default)';
   const picks=chipsList().filter(n=>(it.notes||[]).includes(n)).length;
   el.querySelector('[data-notecount]').textContent=picks?' · '+picks+' picked':'';
@@ -644,7 +648,7 @@ async function sendToSite(){
   if(!good.length){sendMsg('Nothing sent. Each item needs a title and a format (not Other).',true);return;}
   const batch=good.slice(0,100);
   const nodate=batch.filter(x=>x.condition==='Preorder'&&!x.release);
-  if(nodate.length){alert('Nothing sent. Add a release date to:\n\n'+nodate.map(x=>'• '+x.title).join('\n'));return;}
+  if(nodate.length){alert('Nothing sent. Add a release date (or check TBA) to:\n\n'+nodate.map(x=>'• '+x.title).join('\n'));return;}
   const noPhoto=batch.filter(x=>!x.photos.length).length,noPrice=batch.filter(x=>!String(x.price).trim()).length;
   const names=batch.slice(0,12).map(x=>'• '+x.title).join('\n')+(batch.length>12?'\n…and '+(batch.length-12)+' more':'');
   if(!confirm('Send '+batch.length+' item(s) to the site?\n\n'+names+(noPhoto?'\n\n'+noPhoto+' without photos':'')+(noPrice?'\n'+noPrice+' without a price':'')+(bad.length?'\n'+bad.length+' skipped (no title or format)':'')))return;
