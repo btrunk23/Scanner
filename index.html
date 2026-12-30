@@ -8,7 +8,7 @@
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1b1b1b;--mut:#6b6b6b;--line:#dcdcd6;--acc:#1a5fd0;--ok:#1b8a3a;--warn:#b26a00;--bad:#b3261e}
 @media (prefers-color-scheme:dark){:root{--bg:#121212;--card:#1d1d1d;--ink:#eee;--mut:#9a9a9a;--line:#333;--acc:#6ea2ff;--ok:#5fd07e;--warn:#e7a54a;--bad:#ff8a80}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+body{overflow-x:clip;margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 nav button{flex:1;padding:14px 0;border:0;background:none;color:var(--mut);font-size:15px;font-weight:600}
 nav button.on{color:var(--acc)}
@@ -44,8 +44,12 @@ input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:
 .ph div.wide img{outline:3px solid var(--bad)}.ph div.wide .turn{background:var(--bad);border-color:var(--bad);color:#fff}
 .ph i{position:absolute;top:-6px;right:-6px;background:var(--bad);color:#fff;border-radius:50%;width:22px;height:22px;text-align:center;font-style:normal;line-height:22px;font-size:14px}
 .ph em{position:absolute;left:4px;top:54px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:1px 5px;border-radius:4px;font-style:normal}
+#strip{overflow:hidden}
 .mini{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .mini b{font-weight:600}
+.swipe{position:relative;transition:transform .18s}
+.grip{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.swipe>.swdel{position:absolute;left:calc(100% + 8px);top:0;bottom:0;width:80px;border:0;border-radius:10px;background:var(--bad);color:#fff;font-size:15px;font-weight:700}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px}
 .chips button.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -438,6 +442,31 @@ $('#delChecked').onclick=async()=>{
   for(const x of gone){clearTimeout(timers[x.id]);cards.delete(x.id);await dbDel('items',x.id);}
   renderList();renderStrip();
 };
+async function removeItem(it){
+  if(sending)return;
+  items=items.filter(x=>x.id!==it.id);picked.delete(it.id);clearTimeout(timers[it.id]);const el=cards.get(it.id);cards.delete(it.id);if(el)el.remove();
+  await dbDel('items',it.id);renderList();renderStrip();
+}
+// Slide a row left to show Delete. Slide back or tap the row to close it.
+let swiped=null;
+function swipeable(row,grip,onDel){
+  const W=88;let x0=null,y0,base,dx,side=false,shown=false,moved=false,btn=null;
+  row.classList.add('swipe');grip.classList.add('grip');
+  const rest=open=>{shown=open;row.style.transform=open?'translateX(-'+W+'px)':'';
+    if(open){if(swiped&&swiped!==close)swiped();swiped=close;}
+    else{const b=btn;btn=null;if(b)b.remove();if(swiped===close)swiped=null;}};
+  const close=()=>rest(false);
+  grip.addEventListener('pointerdown',e=>{if(e.target.closest('.swdel,input'))return;x0=e.clientX;y0=e.clientY;base=shown?-W:0;dx=base;side=false;moved=false;});
+  grip.addEventListener('pointermove',e=>{if(x0===null)return;const mx=e.clientX-x0,my=e.clientY-y0;
+    if(!side){if(Math.abs(mx)<10||Math.abs(mx)<Math.abs(my))return;side=true;moved=true;try{grip.setPointerCapture(e.pointerId);}catch(_){}
+      if(!btn){btn=document.createElement('button');btn.type='button';btn.className='swdel';btn.textContent='Delete';btn.onclick=ev=>{ev.stopPropagation();swiped=null;onDel();};row.appendChild(btn);}
+      row.style.transition='none';}
+    dx=Math.max(-W,Math.min(0,base+mx));row.style.transform='translateX('+dx+'px)';});
+  const end=()=>{if(x0===null)return;x0=null;if(!side)return;row.style.transition='';rest(dx<-W/2);};
+  grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end);
+  // A slide, or a tap on a slid row, must not also open the item.
+  grip.addEventListener('click',e=>{if(e.target.closest('.swdel'))return;if(moved||shown){e.stopPropagation();e.preventDefault();moved=false;close();}},true);
+}
 function buildCard(it){
   const el=document.createElement('div');el.className='card';el.dataset.id=it.id;
   el.innerHTML=`<div class="head"><input type="checkbox" class="pick" aria-label="Check to delete"><button type="button" class="shot" aria-label="Add photos">+<img class="thumb" alt=""></button><div class="meta"><b class="t"></b><span class="s"></span></div><span class="chev">›</span></div>
@@ -498,7 +527,8 @@ function buildCard(it){
   });
   el.querySelector('[data-retry]').onclick=()=>{if(it.upc){it.tries=0;it.status='queued';refreshCard(it);enqueue(it.id);}};
   el.querySelector('[data-del]').onclick=async()=>{if(!confirm('Delete this item?'))return;
-    items=items.filter(x=>x.id!==it.id);picked.delete(it.id);clearTimeout(timers[it.id]);cards.delete(it.id);el.remove();await dbDel('items',it.id);renderList();renderStrip();};
+    await removeItem(it);};
+  swipeable(el,el.querySelector('.head'),()=>removeItem(it));
   cards.set(it.id,el);fillCard(it,el,true);return el;
 }
 function setOpen(el,open){el.querySelector('.body').hidden=!open;el.classList.toggle('open',open);el.querySelector('.chev').textContent=open?'⌄':'›';}
@@ -565,6 +595,7 @@ function renderStrip(){
     d.innerHTML=`<div style="flex:1;min-width:0"><b></b><div style="color:var(--mut)"></div></div><span style="color:var(--acc)">Edit</span>`;
     d.querySelector('b').textContent=label;d.querySelector('div div').textContent=[it.upc,it.format,it.year].filter(Boolean).join(' · ');
     d.onclick=()=>{showTab('list');const el=cards.get(it.id);if(el){el.closest('details').open=true;fillCard(it,el,false);setOpen(el,true);el.scrollIntoView({block:'start'});}};
+    swipeable(d,d,()=>removeItem(it));
     box.appendChild(d);
   });
 }
