@@ -150,22 +150,21 @@ const USED0='Curated for collectors. Most items are sourced from private estates
 let site={items:[],cfg:{}};
 const chipsList=()=>Array.isArray(site.cfg.chips)?site.cfg.chips:CHIPS0;
 const defW=f=>(site.cfg.defaults&&typeof site.cfg.defaults[f]==='number')?site.cfg.defaults[f]:(DEF[f]||4);
-// Each [details] takes what its own line asks for: disc chips, case chips, the grade, or all of them.
+// The script's own lines are kept. Disc chips go after "Disc condition:", the other chips after "Case condition:".
 function fillScript(scr,cond,notes){
-  const list=a=>a.length?a.join('. ')+'.':'',disc=notes.filter(n=>/\bdis[ck]s?\b/i.test(n)),rest=notes.filter(n=>!disc.includes(n));
+  notes=notes.map(n=>String(n).replace(/[\s.]+$/,'')).filter(Boolean);
+  const disc=notes.filter(n=>/\bdis[ck]s?\b/i.test(n)),rest=notes.filter(n=>!disc.includes(n));
   const labelled=/(disc|case) condition:\s*\[details\]/i.test(scr);
   let used=false;
-  const lines=scr.split(/\n+/).map(line=>{
-    let empty=false;
+  const lines=scr.replace(/\r/g,'').split('\n').map(line=>{
     if(labelled)line=line.replace(/\s+with\s+\[details\]/i,'');
-    line=line.replace(/\bused\s+\[details\](?=\s+condition)/i,m=>{used=true;return m.replace('[details]','Good')});
-    line=line.replace(/(disc|case) condition:\s*\[details\]/ig,(m,w)=>{used=true;const a=w.toLowerCase()==='disc'?disc:rest;if(!a.length){empty=true;return''}return m.replace('[details]',list(a))});
-    line=line.replace(/\[details\]/g,()=>{used=true;return list(notes)}).trim();
-    if(empty&&!line)return'';
-    return line&&!/[.!?:]$/.test(line)?line+'.':line;
-  }).filter(Boolean);
-  if(!used)lines.push(list(notes));
-  return lines.join(' ').replace(/\s+/g,' ').trim();
+    line=line.replace(/\bused\s+\[details\](?=\s+condition)/i,m=>{used=true;return m.replace('[details]','good')});
+    line=line.replace(/(disc|case) condition:\s*\[details\]/ig,(m,w)=>{used=true;return m.replace('[details]',(w.toLowerCase()==='disc'?disc:rest).join(', '))});
+    line=line.replace(/\[details\]/g,(m,at,all)=>{used=true;return notes.length?notes.join(', ')+(all.slice(at+m.length).trim()?'.':''):''});
+    return line.replace(/[^\S\n]+/g,' ').trim();
+  });
+  if(!used&&notes.length)lines.push(notes.join(', '));
+  return lines.join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 function buildDesc(cond,notes){
   const key=isNewCond(cond)?'scriptNew':'scriptUsed';
@@ -174,7 +173,8 @@ function buildDesc(cond,notes){
 }
 // The description is written from the script unless you typed your own.
 const isAuto=it=>it.auto!==undefined?it.auto:!String(it.desc||'').trim();
-const descOf=it=>isAuto(it)?(it.condition?buildDesc(it.condition,(it.notes||[]).filter(n=>chipsList().includes(n))):''):(it.desc||'');
+const scripted=it=>it.condition?[buildDesc(it.condition,(it.notes||[]).filter(n=>chipsList().includes(n))),(it.extra||'').trim()].filter(Boolean).join('\n\n'):(it.extra||'').trim();
+const descOf=it=>isAuto(it)?scripted(it):(it.desc||'');
 const FIELDS=['upc','title','format','year','label','condition','release','price','qty','genre','desc','tags','weight','notes'];
 function snap(it){
   const o={};
@@ -195,7 +195,7 @@ function takeSite(it,row){
     const v=theirs[f]||'';
     if(f==='tags'||f==='notes')it[f]=v.split('|').filter(Boolean);else it[f]=v;
   });
-  if(!mine.has('desc')||it.sent)it.auto=m.a===true||!String(row.desc||'').trim();
+  if(!mine.has('desc')||it.sent)it.auto=m.a===true||!String(row.desc||'').trim()||(!!it.extra&&row.desc===scripted(it));
   const base=snap(it);
   mine.forEach(f=>{if(!it.sent)base[f]=theirs[f]||'';});
   it.base=base;
@@ -452,8 +452,9 @@ function buildCard(it){
     <div class="row"><div class="f"><small>Condition</small><select data-f="condition"></select></div><div class="f"><small>Price</small><input class="combo" data-f="price" autocomplete="off" placeholder="Type or pick" inputmode="decimal" data-pre="$"></div></div>
     <div class="row"><div class="f"><small>Genre</small><input class="combo" data-f="genre" autocomplete="off" placeholder="Type or pick" ></div><div class="f"><small>Quantity</small><input class="combo" data-f="qty" autocomplete="off" placeholder="Type or pick" inputmode="numeric"></div></div>
     <div class="f" data-relbox hidden><small>Release date</small><input type="date" data-f="release"></div>
-    <details class="drop"><summary>Release<span data-relcount></span></summary><div class="chips" data-tags="rel"></div><input data-newtag placeholder="Type a new one" autocomplete="off" enterkeyhint="done"></details>
-    <details class="drop"><summary>Condition notes<span data-notecount></span></summary><div class="chips" data-cond></div><input data-newnote placeholder="Type a new note" autocomplete="off" enterkeyhint="done"></details>
+    <details class="drop"><summary>Release<span data-relcount></span></summary><div class="chips" data-tags="rel"></div></details>
+    <details class="drop"><summary>Condition notes<span data-notecount></span></summary><div class="chips" data-cond></div></details>
+    <div class="f"><small>Add a note</small><textarea data-extra rows="2" placeholder="Type anything else"></textarea></div>
     <div class="f"><small>Weight in ounces</small><input data-f="weight" inputmode="decimal"></div>
     <div class="f"><small>Description</small><textarea data-f="desc" rows="3"></textarea></div>
     <label class="onsite"><input type="checkbox" data-sent> Already on the site (skipped when sending)</label>
@@ -486,18 +487,9 @@ function buildCard(it){
     inp.addEventListener('change',edit);
     if(f==='label')inp.addEventListener('change',()=>{const v=oneLabel(inp.value);if(v!==inp.value){inp.value=v;edit();}});
   });
-  // A typed note is saved to the site's list, so /edit has the same ones.
-  const nn=el.querySelector('[data-newnote]');
-  nn.addEventListener('change',async()=>{const v=nn.value.replace(/\s+/g,' ').trim().slice(0,80);if(!v)return;
-    try{if(!sendKey)throw new Error('Enter your passcode on the Export tab first.');await syncSite();
-      if(!chipsList().includes(v)){const list=chipsList().concat(v);
-        await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:{chips:list}})});
-        site.cfg.chips=list;dbPut('meta',{k:'cfg',v:site.cfg});}
-      nn.value='';if(!(it.notes||[]).includes(v)){it.notes=(it.notes||[]).concat(v);changed(it);}
-      items.forEach(refreshCard);fillHead(it,el);
-    }catch(e){alert('Note not saved. '+e.message);}});
-  const nt=el.querySelector('[data-newtag]');
-  nt.addEventListener('change',()=>{const v=nt.value.replace(/\|/g,'').trim().slice(0,40);nt.value='';if(!v)return;remember('rel',v);const t=it.tags||[];if(!t.includes(v)){it.tags=t.concat(v);changed(it);}fillTags(it,el);fillHead(it,el);});
+  // Typed words go straight into this item's description. Nothing is added to the chips.
+  const ex=el.querySelector('[data-extra]');ex.value=it.extra||'';
+  ex.addEventListener('input',()=>{it.extra=ex.value;if(!isAuto(it)){it.desc='';it.auto=true;}changed(it);fillAuto(it,el);});
   el.querySelector('.shot').onclick=e=>{e.stopPropagation();el.querySelector('[data-file]').click();};
   el.querySelector('[data-file]').addEventListener('change',async e=>{
     const files=[...e.target.files];e.target.value='';
@@ -647,7 +639,7 @@ async function sendToSite(){
       sentAs.set(it.id,now);
       const meta={};
       if(!it.base||diff.includes('weight')){if(parseFloat(it.weight)>0)meta.w=parseFloat(it.weight);else if(diff.includes('weight'))meta.w=null;}
-      if(!onSite(it)||diff.includes('notes')||diff.includes('desc')||diff.includes('condition')){meta.n=it.notes||[];meta.a=isAuto(it)&&!!it.condition;}
+      if(!onSite(it)||diff.includes('notes')||diff.includes('desc')||diff.includes('condition')){meta.n=it.notes||[];meta.a=isAuto(it)&&!!it.condition&&!(it.extra||'').trim();}
       if(Object.keys(meta).length)extra[it.id]=meta;
       out.push({changed:diff,id:it.id,upc:it.upc,title:it.title,format:it.format,year:it.year,label:it.label,condition:it.condition,release:it.release||'',price:it.price,qty:it.qty||'1',
         genre:it.genre||'',desc:descOf(it),tags:it.tags||[],photos:shas,thumbs});
