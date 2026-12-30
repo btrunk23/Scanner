@@ -124,8 +124,8 @@ button.b[hidden]{display:none}
 
 <script>
 const FORMATS=['4K UHD','Blu-ray','DVD','VHS'];
-const CONDS=['New','Good','Preorder'];
-const condName=c=>c==='Good'?'Used - Good':c;
+const CONDS=['New','Good','Acceptable','Preorder'];
+const condName=c=>c==='Good'?'Used - Good':c==='Acceptable'?'Used - Acceptable':c;
 const isNewCond=c=>c==='New'||c==='Preorder';
 const $=s=>document.querySelector(s);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -164,7 +164,7 @@ function fillScript(scr,cond,notes){
   let used=false;
   const lines=scr.replace(/\r/g,'').split('\n').map(line=>{
     if(labelled)line=line.replace(/\s+with\s+\[details\]/i,'');
-    line=line.replace(/\bused\s+\[details\](?=\s+condition)/i,m=>{used=true;return m.replace('[details]','good')});
+    line=line.replace(/\bused\s+\[details\](?=\s+condition)/i,m=>{used=true;return m.replace('[details]',cond==='Acceptable'?'acceptable':'good')});
     line=line.replace(/(disc|case) condition:\s*\[details\]/ig,(m,w)=>{used=true;return m.replace('[details]',(w.toLowerCase()==='disc'?disc:rest).join(', ')||'Nothing major to note')});
     line=line.replace(/\[details\]/g,(m,at,all)=>{used=true;return notes.length?notes.join(', ')+(all.slice(at+m.length).trim()?'.':''):''});
     return line.replace(/[^\S\n]+/g,' ').trim();
@@ -173,7 +173,7 @@ function fillScript(scr,cond,notes){
   return lines.join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 function buildDesc(cond,notes){
-  if(cond==='Preorder')return ['This is a preorder. Please read our Preorder Terms before you buy.',notes.join(', ')].filter(Boolean).join('\n\n');
+  if(cond==='Preorder')return ['Please see our Preorders section for information on shipping, cancellations, etc.',notes.join(', ')].filter(Boolean).join('\n\n');
   const key=isNewCond(cond)?'scriptNew':'scriptUsed';
   const scr=typeof site.cfg[key]==='string'?site.cfg[key]:(isNewCond(cond)?NEW0:USED0);
   return fillScript(scr,cond,notes);
