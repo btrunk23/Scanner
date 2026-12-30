@@ -159,7 +159,7 @@ function fillScript(scr,cond,notes){
   const lines=scr.replace(/\r/g,'').split('\n').map(line=>{
     if(labelled)line=line.replace(/\s+with\s+\[details\]/i,'');
     line=line.replace(/\bused\s+\[details\](?=\s+condition)/i,m=>{used=true;return m.replace('[details]','good')});
-    line=line.replace(/(disc|case) condition:\s*\[details\]/ig,(m,w)=>{used=true;return m.replace('[details]',(w.toLowerCase()==='disc'?disc:rest).join(', '))});
+    line=line.replace(/(disc|case) condition:\s*\[details\]/ig,(m,w)=>{used=true;return m.replace('[details]',(w.toLowerCase()==='disc'?disc:rest).join(', ')||'Nothing major to note')});
     line=line.replace(/\[details\]/g,(m,at,all)=>{used=true;return notes.length?notes.join(', ')+(all.slice(at+m.length).trim()?'.':''):''});
     return line.replace(/[^\S\n]+/g,' ').trim();
   });
