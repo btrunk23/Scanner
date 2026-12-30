@@ -414,10 +414,17 @@ const STATUS={queued:'Waiting to look up…',looking:'Looking up…',found:'Fill
 /* ---------- photos ---------- */
 const urlCache=new WeakMap();
 function urlOf(b){let u=urlCache.get(b);if(!u){u=URL.createObjectURL(b);urlCache.set(b,u);}return u;}
+// Keep our own copy of a photo's bytes. iPhone can lose the link to a picked or saved file.
+async function hold(b){try{return new Blob([await b.arrayBuffer()],{type:b.type});}catch(e){return b;}}
+async function decode(blob){
+  try{return await createImageBitmap(blob,{imageOrientation:'from-image'});}catch(e){}
+  const u=URL.createObjectURL(await hold(blob)),img=new Image();
+  try{img.src=u;await img.decode();return img;}finally{setTimeout(()=>URL.revokeObjectURL(u),2000);}
+}
 async function shrink(file){
   try{const bmp=await createImageBitmap(file,{imageOrientation:'from-image'});const s=Math.min(1,2400/Math.max(bmp.width,bmp.height));
     const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));return b||file;}catch(e){return file;}
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));return b||hold(file);}catch(e){return hold(file);}
 }
 function extOf(b){const t=(b.type||'').toLowerCase();return t.includes('jpeg')?'jpg':t.includes('png')?'png':t.includes('webp')?'webp':t.includes('heic')?'heic':'jpg';}
 
@@ -633,7 +640,7 @@ async function api(path,opts){
   return j;
 }
 async function jpeg(blob,max,q){
-  const bmp=await createImageBitmap(blob,{imageOrientation:'from-image'});const s=Math.min(1,max/Math.max(bmp.width,bmp.height));
+  const bmp=await decode(blob);const s=Math.min(1,max/Math.max(bmp.width,bmp.height));
   const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);
   c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',q));if(!b)throw new Error('Could not process a photo.');return b;
@@ -665,7 +672,8 @@ async function sendToSite(){
       const photos=needsPhotos(it)?[...it.photos]:[],shas=[],thumbs=[];
       for(let i=0;i<photos.length;i++){
         sendMsg('Uploading photo '+(++done)+' of '+total+'. Keep this screen open.');
-        let full=await jpeg(photos[i],2000,.9);
+        let full;
+        try{full=await jpeg(photos[i],2000,.9);}catch(e){throw new Error('Photo '+(i+1)+' on "'+it.title+'" can’t be read. Open it, tap Show photos, remove that photo with × and add it again.');}
         if(full.size>2900000)full=await jpeg(photos[i],2000,.8); // the site takes up to about 3 MB a photo
         shas.push(await upload(full));
         thumbs.push(await upload(await jpeg(photos[i],1000,.85)));
@@ -773,6 +781,7 @@ try{const t=new File(['x'],'x.csv',{type:'text/csv'});if(navigator.canShare&&nav
   if(!db){$('#expMsg').textContent='Saving is unavailable in this browser mode (private tab?). Export before closing.';}
   else{
     items=(await dbAll('items')).sort((a,b)=>a.created-b.created);
+    for(const it of items)it.photos=await Promise.all((it.photos||[]).map(hold));
     const meta=await dbAll('meta');
     const o=meta.find(x=>x.k==='opts');if(o)added=o.v||{};
     const c=meta.find(x=>x.k==='cfg');if(c)site.cfg=c.v||{};
