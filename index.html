@@ -173,6 +173,7 @@ function fillScript(scr,cond,notes){
   return lines.join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 function buildDesc(cond,notes){
+  if(cond==='Preorder')return ['This is a preorder. Please read our Preorder Terms before you buy.',notes.join(', ')].filter(Boolean).join('\n\n');
   const key=isNewCond(cond)?'scriptNew':'scriptUsed';
   const scr=typeof site.cfg[key]==='string'?site.cfg[key]:(isNewCond(cond)?NEW0:USED0);
   return fillScript(scr,cond,notes);
