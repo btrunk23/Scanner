@@ -721,7 +721,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.datas
 $('#camBtn').onclick=()=>scanning?(stopCam(),camMsg('Camera stopped.')):startCam();
 $('#manualBtn').onclick=()=>{const c=cleanUPC($('#manual').value);if(c.length<8){camMsg('Enter a full UPC (8 to 14 digits).',true);return;}$('#manual').value='';addScanned(c);};
 $('#manual').addEventListener('keydown',e=>{if(e.key==='Enter')$('#manualBtn').click();});
-$('#blankBtn').onclick=()=>{const it=newItem('');beep();renderList();renderStrip();showTab('list');const el=cards.get(it.id);el.closest('details').open=true;setOpen(el,true);};
+$('#blankBtn').onclick=()=>{newItem('');beep();renderList();renderStrip();camMsg('Added. Tap again for another.');};
 $('#retryBtn').onclick=()=>{let n=0;items.forEach(it=>{if(it.upc&&['none','limit','error','queued','looking'].includes(it.status)){it.tries=0;it.status='queued';refreshCard(it);enqueue(it.id);n++;}});$('#expMsg').textContent=n?'Retrying '+n+' item(s).':'Nothing to retry.';};
 $('#clearBtn').onclick=async()=>{if(!items.length)return;if(!confirm('Delete ALL '+items.length+' items and photos? Export first if you need them.'))return;
   for(const it of items)await dbDel('items',it.id);items=[];picked.clear();cards.clear();renderList();renderStrip();};
