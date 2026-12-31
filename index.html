@@ -438,7 +438,11 @@ function updatePicked(){
   cards.forEach((el,id)=>el.querySelector('.pick').checked=picked.has(id));
   $('#bulk').style.display=items.length?'':'none';
   const b=$('#delChecked');b.textContent='Delete checked'+(picked.size?' ('+picked.size+')':'');b.disabled=sending||!picked.size;
+  const n=toSend().length,word=picked.size?'Send checked':'Send to site';
+  document.querySelectorAll('[data-send]').forEach(b=>{b.textContent=sending?'Sending…':word+(n||picked.size?' ('+n+')':'');b.disabled=sending||!n;});
 }
+// Checked items only; with nothing checked, everything not on the site yet.
+const toSend=()=>items.filter(x=>!x.sent&&(!picked.size||picked.has(x.id)));
 const groupIds=g=>[...$('[data-g='+g+']').querySelectorAll('.card')].map(el=>el.dataset.id);
 ['off','on'].forEach(g=>$('[data-g='+g+'] [data-all]').onclick=()=>{
   const ids=groupIds(g),all=ids.every(id=>picked.has(id));ids.forEach(id=>all?picked.delete(id):picked.add(id));updatePicked();});
@@ -627,9 +631,7 @@ function changed(it){
   if(it.sent){it.sent=false;it.wasSent=true;const el=cards.get(it.id);if(el)el.querySelector('[data-sent]').checked=false;}
   it.rev=(it.rev||0)+1;save(it);updateSend();
 }
-function updateSend(){const n=items.filter(x=>!x.sent).length;
-  document.querySelectorAll('[data-send]').forEach(b=>{b.textContent=sending?'Sending…':'Send to site'+(n?' ('+n+')':'');b.disabled=sending||!n;});
-  updatePicked();}
+function updateSend(){updatePicked();}
 function sendMsg(t,bad){document.querySelectorAll('[data-sendmsg]').forEach(m=>{m.textContent=t;m.className='msg'+(bad?' bad':'');});}
 async function api(path,opts){
   let r;
@@ -650,7 +652,7 @@ async function upload(blob){return(await api('/api/photo',{method:'POST',headers
 async function sendToSite(){
   if(sending)return;
   if(!sendKey){showTab('export');sendMsg('Enter your site passcode below first.',true);$('#skey').focus();return;}
-  const todo=items.filter(x=>!x.sent);if(!todo.length)return;
+  const todo=toSend();if(!todo.length)return;
   const bad=todo.filter(x=>!String(x.title).trim()||!FORMATS.includes(x.format)||x.format==='Other');
   const good=todo.filter(x=>!bad.includes(x));
   if(!good.length){sendMsg('Nothing sent. Each item needs a title and a format (not Other).',true);return;}
@@ -691,7 +693,7 @@ async function sendToSite(){
     sendMsg('Saving to the site…');
     await api('/api/items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:out})});
     if(Object.keys(extra).length)await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:extra})});
-    batch.forEach(it=>{if((it.rev||0)===revs.get(it.id)){it.base=sentAs.get(it.id);it.photosDirty=false;it.sent=true;it.wasSent=true;save(it);refreshCard(it);}});
+    batch.forEach(it=>{if((it.rev||0)===revs.get(it.id)){it.base=sentAs.get(it.id);it.photosDirty=false;it.sent=true;it.wasSent=true;picked.delete(it.id);save(it);refreshCard(it);}});
     const left=items.filter(x=>!x.sent).length;
     sendMsg('Sent '+out.length+' item(s). The site updates in a minute or two.'+(left?' '+left+' not sent yet.':''));
   }catch(e){sendMsg(e.message+' Nothing was marked as sent.',true);}
