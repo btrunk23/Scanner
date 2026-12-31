@@ -180,8 +180,10 @@ function buildDesc(cond,notes){
 }
 // The description is written from the script unless you typed your own.
 const isAuto=it=>it.auto!==undefined?it.auto:!String(it.desc||'').trim();
-const scripted=it=>it.condition?[buildDesc(it.condition,(it.notes||[]).filter(n=>chipsList().includes(n))),(it.extra||'').trim()].filter(Boolean).join('\n\n'):(it.extra||'').trim();
-const descOf=it=>isAuto(it)?scripted(it):(it.desc||'');
+// A VHS has a tape, not a disc.
+const tape=(t,f)=>f==='VHS'?t.replace(/disc condition:/gi,'Tape condition:'):t;
+const scripted=it=>tape(it.condition?[buildDesc(it.condition,(it.notes||[]).filter(n=>chipsList().includes(n))),(it.extra||'').trim()].filter(Boolean).join('\n\n'):(it.extra||'').trim(),it.format);
+const descOf=it=>isAuto(it)?scripted(it):tape(it.desc||'',it.format);
 const FIELDS=['upc','title','format','year','label','condition','release','price','qty','genre','desc','tags','weight','notes'];
 function snap(it){
   const o={};
